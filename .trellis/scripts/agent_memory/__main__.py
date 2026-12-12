@@ -1,0 +1,63 @@
+"""Manual fallback and opt-in hook entrypoint: python -m agent_memory."""
+from __future__ import annotations
+import argparse, json, sys
+from pathlib import Path
+from .adapters import AdapterCapabilities, CodexTrellisAdapter
+from .store import EventScope, MemoryStore, StoreError
+from .runtime import HookSettings, automatic_hook, doctor
+from .install import install
+
+def _document(path: str) -> dict:
+    value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(value, dict): raise StoreError("input must be a JSON object")
+    return value
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--store")
+    parser.add_argument("--scope", help="JSON file containing all six scope fields")
+    commands = parser.add_subparsers(dest="command", required=True)
+    capture = commands.add_parser("capture"); capture.add_argument("--input", default="-"); capture.add_argument("--key", required=True); capture.add_argument("--kind", required=True)
+    commands.add_parser("sync")
+    checkpoint = commands.add_parser("checkpoint"); checkpoint.add_argument("--input", default="-")
+    auto = commands.add_parser("auto-hook"); auto.add_argument("--worktree-root", required=True); auto.add_argument("--input", default="-")
+    diagnose = commands.add_parser("doctor"); diagnose.add_argument("--worktree-root", default="."); diagnose.add_argument("--session-id")
+    setup = commands.add_parser("install"); setup.add_argument("--worktree-root", default="."); setup.add_argument("--project-id", required=True); setup.add_argument("--worktree-id", required=True)
+    capabilities = commands.add_parser("capabilities"); capabilities.add_argument("--input", default="-")
+    snapshot = commands.add_parser("trellis"); snapshot.add_argument("--worktree-root", required=True); snapshot.add_argument("--task-path", required=True)
+    recover = commands.add_parser("recover"); recover.add_argument("--source-scope"); recover.add_argument("--max-chars", type=int, default=6000); recover.add_argument("--recent-limit", type=int, default=12)
+    hook = commands.add_parser("hook"); hook.add_argument("--input", default="-"); hook.add_argument("--key", required=True); hook.add_argument("--worktree-root", required=True); hook.add_argument("--source-scope"); hook.add_argument("--parent-agent-id"); hook.add_argument("--max-chars", type=int, default=6000)
+    args = parser.parse_args(argv)
+    if args.command not in {"auto-hook", "doctor", "install"} and (not args.store or not args.scope):
+        parser.error("manual commands require --store and --scope")
+    try:
+        if args.command == "install":
+            result = install(args.worktree_root, project_id=args.project_id, worktree_id=args.worktree_id, store=args.store)
+            print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
+        if args.command in {"auto-hook", "doctor"}:
+            settings = HookSettings.load(args.worktree_root, args.store)
+            result = automatic_hook(settings, _document(args.input)) if args.command == "auto-hook" else doctor(settings, args.session_id)
+            print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
+        scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
+        if args.command == "capture":
+            event = adapter.capture(source="manual", kind=args.kind, payload=_document(args.input), idempotency_key=args.key); result = {"event_id": event.event_id, "cursor": event.store_sequence}
+        elif args.command == "sync": result = adapter.sync_checkpoint().to_record()
+        elif args.command == "checkpoint":
+            fields = _document(args.input)
+            allowed = {"confirmed_decisions", "completed", "active", "blocked", "verification", "next_steps", "gaps", "state", "last_semantic_cursor"}
+            if set(fields) - allowed: raise StoreError("unsupported checkpoint fields")
+            for name in ("confirmed_decisions", "completed", "active", "blocked", "next_steps", "gaps"):
+                if name in fields:
+                    if not isinstance(fields[name], list): raise StoreError(f"checkpoint {name} must be an array of objects")
+                    fields[name] = tuple(fields[name])
+            result = adapter.sync_checkpoint(**fields).to_record()
+        elif args.command == "capabilities": result = {"gap_event_ids": [e.event_id for e in adapter.record_capabilities(AdapterCapabilities(_document(args.input)))]}
+        elif args.command == "trellis":
+            event = adapter.capture_trellis_task(worktree_root=args.worktree_root, task_path=args.task_path); result = {"event_id": event.event_id, "cursor": event.store_sequence}
+        else:
+            source = EventScope.from_mapping(_document(args.source_scope)) if getattr(args, "source_scope", None) else None
+            if args.command == "recover": print(adapter.recovery_view(source_scope=source, recent_limit=args.recent_limit).render(max_chars=args.max_chars)); return 0
+            result = adapter.handle_hook(_document(args.input), idempotency_key=args.key, worktree_root=args.worktree_root, source_scope=source, parent_agent_id=args.parent_agent_id, max_chars=args.max_chars)
+        print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
+    except (StoreError, OSError, ValueError, TypeError, ImportError) as error: print(f"agent-memory: {error}", file=sys.stderr); return 1
+if __name__ == "__main__": raise SystemExit(main())

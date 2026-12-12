@@ -4,7 +4,7 @@
 template. It is the only command that deliberately replaces an existing
 workflow variant in-place after init.
 
-## Scenario: workflow marketplace templates and switcher
+## Scenario: explicit workflow sources and switcher
 
 ### 1. Scope / Trigger
 
@@ -18,7 +18,6 @@ This spec applies when editing:
 - `packages/cli/src/utils/workflow-resolver.ts`
 - `packages/cli/src/commands/init.ts` workflow-selection code
 - `packages/cli/src/configurators/workflow.ts`
-- `marketplace/workflows/**`
 - workflow-related tests
 
 ### 2. Signatures
@@ -28,13 +27,14 @@ CLI signatures:
 ```text
 trellis workflow
 trellis workflow --list
-trellis workflow --template <id>
+trellis workflow --template native
 trellis workflow --marketplace <source> --template <id>
-trellis workflow --template <id> --force
-trellis workflow --template <id> --create-new
+trellis workflow --marketplace <source> --template <id> --force
+trellis workflow --marketplace <source> --template <id> --create-new
 
-trellis init --workflow <id>
+trellis init --workflow native
 trellis init --workflow-source <source> --workflow <id>
+trellis init --registry <source> --template <id>
 ```
 
 Resolver signatures:
@@ -98,11 +98,22 @@ Marketplace entries use `type: "workflow"` and point to one markdown file:
 }
 ```
 
-Required built-ins:
+Explicit-source contract:
 
-- `native`
-- `tdd`
-- `channel-driven-subagent-dispatch`
+- `native` is the only bundled workflow.
+- Omitting the source makes listing return only `native` without network access
+  or a warning.
+- Every non-native id requires `--workflow-source <source>` during init or
+  `--marketplace <source>` during workflow selection. Reject a missing source
+  before fetching or writing, including `--force` and `--create-new` paths.
+- Spec template selection requires `--registry <source>`. Default init uses
+  bundled blank specs and does not contact a third-party template service,
+  including interactive and monorepo initialization.
+- Explicit HTTP and Git registry transports remain supported. Persist the selected
+  spec registry in project config so `trellis update` can refresh that same
+  explicitly chosen source.
+- Do not add a default third-party source or redistribute marketplace templates.
+  Source selection does not imply redistribution permission.
 
 Ownership contract:
 
@@ -128,8 +139,7 @@ Native source-of-truth contract:
 
 - `packages/cli/src/templates/trellis/workflow.md` is the source of truth for
   native workflow.
-- If `marketplace/workflows/native/workflow.md` exists, tests must enforce byte
-  identity with the bundled native template.
+- The distribution has no marketplace checkout or native mirror requirement.
 
 ### 4. Validation & Error Matrix
 
@@ -140,15 +150,17 @@ Native source-of-truth contract:
 | `--create-new` | Write a generated `workflow.md.new` file beside `.trellis/workflow.md`; do not change active workflow or hash file |
 | `--force` | Overwrite active workflow and apply the native/non-native hash contract |
 | Missing workflow id | Throw `WorkflowResolveError` / command error; CLI exits non-zero |
+| Non-native id without source | Reject before network calls or writes; explain the required source flag |
+| Default workflow listing | Return bundled native only, offline, without a remote-source warning |
 | Marketplace index fetch fails | List can still show bundled native with warning; resolve fails with workflow-specific error |
 | Workflow entry path is missing, not `.md`, absolute, or contains `..` | Fail with workflow-specific error |
 | `init --workflow missing-id` | Reject; do not print and return success |
-| `init --workflow tdd` | Write marketplace content and remove `.trellis/workflow.md` hash |
+| `init --workflow-source <source> --workflow tdd` | Write explicitly selected content and remove `.trellis/workflow.md` hash |
 | `trellis update` after switching to non-native | Treat workflow as modified/user-managed; never silently restore native |
 
 ### 5. Good/Base/Bad Cases
 
-- Good: `trellis workflow --template tdd` replaces a pristine native workflow,
+- Good: `trellis workflow --marketplace <source> --template tdd` replaces a pristine native workflow,
   removes the workflow hash, and later `trellis update` leaves TDD content in
   place.
 - Base: `trellis init --workflow native` writes bundled native workflow and
@@ -162,28 +174,31 @@ Native source-of-truth contract:
 Unit tests:
 
 - `resolveWorkflowTemplate("native")` returns bundled content without fetch.
-- Marketplace workflow resolution fetches `index.json` and one markdown file.
+- Default listing returns only native without fetching.
+- Non-native resolution without a source rejects without fetching.
+- Explicit marketplace workflow resolution fetches `index.json` and one markdown file.
 - Missing id errors mention workflow templates, not spec templates.
 - Invalid / escaping workflow paths fail before fetch or file read.
 
 Integration tests:
 
 - `init --workflow native` keeps `.trellis/workflow.md` hash-tracked.
-- `init --workflow tdd` writes marketplace content and removes the hash.
+- Default and interactive init do not contact remote template services.
+- `init --template <id>` without `--registry` rejects before writes or fetches.
+- `init --workflow tdd` without `--workflow-source` rejects before writes or fetches.
+- `init --workflow-source <source> --workflow tdd` writes remote content and removes the hash.
 - `init --workflow-source <source> --workflow custom-id` writes custom content.
 - `init --workflow missing-id` rejects.
-- `trellis workflow --template tdd` writes marketplace content and removes the
+- `trellis workflow --marketplace <source> --template tdd` writes remote content and removes the
   hash.
 - Explicit `--template` with modified workflow fails even when `stdin.isTTY` is
   true.
 - `--create-new` writes a generated `workflow.md.new` file beside `.trellis/workflow.md` and does not touch the active
   workflow or hash.
 - `trellis update` after switching to non-native does not restore native.
-- Marketplace native mirror matches bundled native workflow when the mirror file
-  exists.
-- Real `marketplace/workflows/tdd/workflow.md` planning breadcrumbs include the
-  TDD gates: observable behavior slices, public interface under test, and mock
-  boundaries.
+- Missing-source workflow selection preserves active workflow and hashes.
+- Existing persisted spec registries continue to work during update.
+- Tests use standalone fixtures rather than a marketplace checkout.
 
 Runtime parsing validation:
 

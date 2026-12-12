@@ -3,8 +3,8 @@
  * Shared release / publish preflight.
  *
  * One source of truth for:
- *   1. Version match between `@mindfoldhq/trellis` and
- *      `@mindfoldhq/trellis-core` (and the current git tag when checked from
+ *   1. Version and product identity match between the CLI and core
+ *      (and the current git tag when checked from
  *      a tag context).
  *   2. The npm dist-tag derived from the shared version (`beta`, `rc`,
  *      `alpha`, or `latest`).
@@ -24,8 +24,7 @@
  *                                    skipped (but version mismatches still
  *                                    fail loudly).
  *   verify-packed-cli                Pack the CLI and assert its dependency
- *                                    on @mindfoldhq/trellis-core resolves
- *                                    to the exact shared version (not
+ *                                    aliases the product core at the exact shared version (not
  *                                    "workspace:*" or a loose range).
  *   verify-npm [--package all|core|cli]
  *                                    Verify the published package version and
@@ -142,6 +141,17 @@ function fail(msg) {
 
 function checkVersions({ requireTag, quiet = false }) {
   const v = readVersions();
+  if (
+    v.coreName !== "@huangyue12120/huangyue-trellis-plus-core" ||
+    v.cliName !== "@huangyue12120/huangyue-trellis-plus"
+  ) {
+    fail("Unexpected package identity. This fork must never publish upstream packages.");
+  }
+  const cli = readJSON(CLI_PKG);
+  const expectedAlias = `workspace:${v.coreName}@*`;
+  if (cli.dependencies?.["@mindfoldhq/trellis-core"] !== expectedAlias) {
+    fail(`CLI source must alias the local product core as "${expectedAlias}".`);
+  }
   if (v.coreVersion !== v.cliVersion) {
     fail(
       `Version mismatch:\n` +
@@ -251,14 +261,15 @@ function verifyPackedCli() {
     if (!dep) {
       fail(`packed CLI is missing dependency on @mindfoldhq/trellis-core.`);
     }
-    if (dep !== v.cliVersion) {
+    const expectedAlias = `npm:${v.coreName}@${v.cliVersion}`;
+    if (dep !== expectedAlias) {
       fail(
-        `packed CLI depends on @mindfoldhq/trellis-core@"${dep}" but expected exact "${v.cliVersion}".\n` +
-          `pnpm should rewrite workspace:* to the exact published version; got "${dep}" instead.`,
+        `packed CLI depends on @mindfoldhq/trellis-core@"${dep}" but expected exact alias "${expectedAlias}".\n` +
+          `pnpm must resolve the workspace alias to this fork's core at the same version.`,
       );
     }
     console.log(
-      `${GREEN}ok${RESET} packed CLI pins @mindfoldhq/trellis-core to exact ${v.cliVersion}.`,
+      `${GREEN}ok${RESET} packed CLI aliases ${v.coreName} at exact ${v.cliVersion}.`,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

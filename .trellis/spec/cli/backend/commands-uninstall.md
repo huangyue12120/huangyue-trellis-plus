@@ -8,14 +8,14 @@ How the uninstall command removes every Trellis-written file from a project, scr
 
 ## Overview
 
-`trellis uninstall` is the inverse of `trellis init` / `trellis update`: it removes everything Trellis wrote and leaves everything Trellis did not.
+`trellis uninstall` removes the managed workflow runtime while preserving project data, memory, and identity for a later reinstall.
 
 - **Manifest is authoritative.** The single source of truth for "what trellis wrote" is `.trellis/.template-hashes.json`. Files outside that manifest are never touched, regardless of where they live (e.g. user-added scripts under `.claude/hooks/`, custom commands under `.cursor/commands/`).
 - **No user-modification gate.** Whether the user has edited a manifest-listed file or not, it is removed. `update` semantics (warn / preserve modified files) do not apply here — the user's intent is to remove Trellis entirely.
 - **Two file classes.** Manifest entries fall into:
   1. *Opaque content files* (most `.py`, `.md`, `.toml`, `.json` agents, etc.) — unlinked outright.
   2. *Structured config files* (`settings.json`, `hooks.json`, `package.json`, `config.toml`, and mixed-ownership markdown like `AGENTS.md`) — passed through a scrubber that removes only the trellis-owned fields/block and writes the trimmed result back. If nothing meaningful remains, the scrubber returns `fullyEmpty: true` and the file is deleted instead of rewritten.
-- **`.trellis/` is removed unconditionally once execution proceeds.** Tasks, runtime state, workspace journal, config — all of it; there is no `--keep-tasks` flag. A pre-execution guard warns about (and, for scripted `--yes` runs, can fail closed on) uncommitted specs/tasks/workspace files before that deletion happens — see *Dirty-Data Guard* under *`.trellis/` Handling* below, and [Filesystem Safety § Destructive-op ownership / backup gate](./filesystem-safety.md).
+- **Project data is always preserved.** `.trellis/spec/`, `tasks/`, `workspace/`, project configuration and identity, `.agent-memory/`, and `.codex/agent-memory.json` survive uninstall, including when hash-tracked. Runtime files under `.trellis/scripts/`, `.trellis/agents/`, and `.trellis/workflow.md` remain removable when the manifest owns them.
 - **Idempotent.** Re-running on a project that has no `.trellis/` is a friendly no-op. Re-running after a partial failure picks up whatever is still on disk and converges.
 - **Best-effort cleanup.** Permission errors on individual `unlink`/`rmdir` calls are swallowed; the command never aborts halfway. The summary at the end reports counts but does not enumerate per-file failures.
 
@@ -67,13 +67,15 @@ For every POSIX path in `hashes`:
    - If the scrubber returns `fullyEmpty: true`, record as `PlannedDeletion { missing: false }`. The file will be unlinked just like any other manifest entry.
    - Otherwise, record as `PlannedModification` carrying the pre-computed `ScrubResult` (the post-scrub content) plus the `reason` string for the human-readable plan output.
 
-`removeTrellisDir` is set to `true` unconditionally — by the time
-`buildManagedRemovalPlan` runs, we have already verified `.trellis/` exists.
+`uninstall` passes `preserveProjectData: true`, so `removeTrellisDir` is false.
+The planner filters preserved data out of both deletion and structured-hook
+ownership matching. The default planner remains available to reversible
+`ablate`, whose backup/restore transaction retains its existing behavior.
 
-The shared planner also supports `strictPaths: true` for reversible ablation.
-`uninstall` deliberately uses the default compatibility mode so this extraction
-does not change its established best-effort behavior; strict containment,
-leaf-symlink, and malformed-mixed-file refusal belong to `trellis ablate`.
+Both `uninstall` and reversible ablation use `strictPaths: true`. Managed paths
+must remain within the project; a leaf symlink is unlinked without reading its
+target. When preserving project data, unchanged user-only structured files are
+excluded from the mutation plan.
 
 ### Structured-file dispatch table — `utils/managed-removal.ts:buildStructuredFileSpecs`
 
@@ -142,9 +144,12 @@ For each `PlannedDeletion` where `missing` is false, `fs.unlinkSync(absPath)`. E
 
 While deleting, the parent directory of each deleted file is added to a `Set<string>` of `deletedDirCandidates` (POSIX dirname of the manifest path). These are the directories that may have just become empty and are eligible for pruning.
 
-### Phase 3 — Drop `.trellis/` recursively
+### Phase 3 — Preserve `.trellis/`
 
-`fs.rmSync(trellisDir, { recursive: true, force: true })`. Whole directory tree gone in one call. This is unconditional within `executeManagedRemovalPlan`; the gates all live earlier in `uninstall()` — the pre-checks that the directory exists and a manifest is present, the confirmation prompt (or `--yes`), and the *Dirty-Data Guard* below.
+`uninstall` always builds a plan with `removeTrellisDir: false`. The executor
+does not recursively remove `.trellis/`; project data and its manifest survive.
+The executor's recursive branch remains available only to other callers that
+explicitly build a different plan.
 
 ### Phase 4 — Prune empty managed sub-directories
 
@@ -165,32 +170,41 @@ Returns `{ deletedFiles, modifiedFiles, deletedDirs }` for the green summary lin
 
 ## `.trellis/` Handling
 
-`.trellis/` is removed in its entirety — there is no `--keep-config` or `--keep-tasks` flag. This includes:
+Preservation is the default and does not require a separate CLI flag:
 
 | Subdirectory | Status |
 |---|---|
 | `.trellis/scripts/` | Removed (template-managed). |
-| `.trellis/spec/` | Removed (managed via `update.skip` semantics during `update`, but uninstall removes everything). |
-| `.trellis/tasks/` | Removed (user data). |
-| `.trellis/workspace/` | Removed (user journal). |
-| `.trellis/.runtime/` | Removed (session state). |
-| `.trellis/config.yaml` | Removed (user config). |
-| `.trellis/.developer` | Removed. |
-| `.trellis/.current-task` | Removed. |
-| `.trellis/.template-hashes.json` | Removed. |
+| `.trellis/agents/` | Manifest-owned runtime files removed. |
+| `.trellis/workflow.md` | Removed when manifest-owned. |
+| `.trellis/spec/` | Preserved. |
+| `.trellis/tasks/` | Preserved. |
+| `.trellis/workspace/` | Preserved. |
+| `.trellis/.runtime/` | Preserved. |
+| `.trellis/config.yaml` | Preserved. |
+| `.trellis/project.json` | Preserved, including its explicit project UUID. |
+| `.trellis/.developer` | Preserved. |
+| `.trellis/.current-task` | Preserved. |
+| `.trellis/.template-hashes.json` | Preserved for repeatable cleanup. |
+| `.agent-memory/` | Preserved. |
+| `.codex/agent-memory.json` | Preserved, including worktree identity and session bindings. |
 
-This is **deliberately destructive** for user data inside `.trellis/`. Users are responsible for backing up `spec/`, `tasks/`, or `workspace/` before running `uninstall` if they want history preserved — the command does not create a backup itself. The plan output prints `WORKFLOW/  (entire directory — including your specs, task PRDs, journals, and memory)` so this is visible before the confirmation prompt.
+The plan output explicitly lists preserved project data. Existing user files
+outside the manifest remain untouched, including user scripts under runtime
+directories. Codex memory Hook registrations are scrubbed while unrelated
+handlers and custom fields survive.
 
-> Rationale: a "soft uninstall" that leaves orphan `.trellis/` content behind is a worse state than either fully-installed or fully-uninstalled — the leftover files reference removed scripts (`.trellis/scripts/`) and broken sub-agent configs (`.trellis/tasks/<id>/implement.jsonl` pointing at deleted spec files). Either keep Trellis or remove it cleanly. There is no half-Trellis mode.
+Reinstall restores the runtime and reuses the existing project/worktree
+identities. A conflicting identity is an error; reinstall cannot silently
+reassign existing memory to a different project.
 
 ### Dirty-Data Guard — `collectUncommittedTrellisData`
 
-`.trellis/spec/`, `.trellis/tasks/`, and `.trellis/workspace/` are the same subdirectories `update.ts` marks PROTECTED (user-authored specs, task PRDs, journals). Because Phase 3 deletes them with no backup, `uninstall()` calls `collectUncommittedTrellisData(cwd)` right after `renderPlan` (before the dry-run exit and before the confirmation prompt). It shells out to `git status --porcelain -- .trellis/spec .trellis/tasks .trellis/workspace` and returns the list of modified/staged/untracked paths under those three dirs. A non-git repo, or `git` being unavailable, makes it return `[]` — the guard is a no-op in that case, and uninstall proceeds exactly as it did before this fix.
-
-- **Any hits** print a red warning (up to 20 paths, then a "`… and N more`" tail) before the prompt/dry-run message.
-- **Interactive runs** (no `--yes`) only see the warning; the existing `Continue? [Y/n]` prompt is the abort point.
-- **`--dry-run`** shows the warning too (for visibility) but returns before any fail-closed check, since dry-run never mutates anything.
-- **Scripted `--yes` runs fail closed**: if uncommitted data was found and `--dry-run` was not passed, the command prints an error and `process.exit(1)`s *before* `executeManagedRemovalPlan` runs any write/unlink/rm — unless the environment variable `TRELLIS_ALLOW_DIRTY_UNINSTALL=1` is set, which mirrors the existing homedir-guard bypass pattern (`utils/cwd-guard.ts`).
+`collectUncommittedTrellisData` remains available to inspect git status under
+specs, tasks, and workspace. The destructive-tree guard is inactive for the
+preserving uninstall plan. Uncommitted data therefore does not block runtime
+removal; setting `TRELLIS_ALLOW_DIRTY_UNINSTALL=1` does not authorize deleting
+project data.
 
 See [Filesystem Safety § Destructive-op ownership / backup gate](./filesystem-safety.md) for the cross-cutting contract this guard implements.
 

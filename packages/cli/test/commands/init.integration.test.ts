@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import inquirer from "inquirer";
 
 // === External dependency mocks (hoisted by vitest) ===
 
@@ -47,7 +48,7 @@ vi.mock("giget", async () => {
 // === Imports ===
 
 import { init } from "../../src/commands/init.js";
-import { VERSION } from "../../src/constants/version.js";
+import { PACKAGE_NAME, VERSION } from "../../src/constants/version.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../../src/constants/paths.js";
 import { collectPlatformTemplates } from "../../src/configurators/index.js";
 import { computeHash } from "../../src/utils/template-hash.js";
@@ -86,8 +87,33 @@ describe("init() integration", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it("requires an explicit registry for spec template selection before any writes", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(init({ yes: true, template: "custom" })).rejects.toThrow(
+      /--registry/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fs.readdirSync(tmpDir)).toEqual([]);
+  });
+
+  it("interactive init uses bundled templates without network or remote selection prompts", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(inquirer.prompt).mockClear();
+    await init({ codex: true, user: "alice" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(
+      fs.existsSync(path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE)),
+    ).toBe(true);
+  });
+
   it("#1 creates expected directory structure with defaults", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     await init({ yes: true });
+    expect(fetchMock).not.toHaveBeenCalled();
 
     // Core workflow structure
     expect(fs.existsSync(path.join(tmpDir, DIR_NAMES.WORKFLOW))).toBe(true);
@@ -990,6 +1016,53 @@ describe("init() integration", () => {
     expect(content).toBe(VERSION);
   });
 
+  it("#8b writes the product distribution identity next to the version stamp", async () => {
+    await init({ yes: true });
+
+    const identity = JSON.parse(
+      fs.readFileSync(
+        path.join(tmpDir, DIR_NAMES.WORKFLOW, ".distribution.json"),
+        "utf-8",
+      ),
+    ) as { schema_version: number; package_name: string };
+
+    expect(identity).toEqual({
+      schema_version: 1,
+      package_name: PACKAGE_NAME,
+    });
+  });
+
+  it("#8c refuses to re-initialize an upstream project as this product", async () => {
+    fs.mkdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, DIR_NAMES.WORKFLOW, ".version"),
+      "0.6.17",
+    );
+    fs.mkdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW, DIR_NAMES.TASKS), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(tmpDir, DIR_NAMES.WORKFLOW, DIR_NAMES.TASKS, ".keep"),
+      "",
+    );
+
+    await expect(init({ yes: true, force: true })).rejects.toThrow(
+      "initialized by another distribution",
+    );
+
+    expect(
+      fs.existsSync(
+        path.join(tmpDir, DIR_NAMES.WORKFLOW, ".distribution.json"),
+      ),
+    ).toBe(false);
+    expect(
+      fs.readFileSync(
+        path.join(tmpDir, DIR_NAMES.WORKFLOW, ".version"),
+        "utf-8",
+      ),
+    ).toBe("0.6.17");
+  });
+
   it("#9 initializes template hash tracking file", async () => {
     await init({ yes: true });
 
@@ -1080,6 +1153,8 @@ describe("init() integration", () => {
   }
 
   it("#13 monorepo: creates per-package spec directories", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     // @app/web: vite.config.ts → frontend (package.json also present → still frontend)
     // @app/api: package.json + go.mod → fullstack (both indicators present)
     setupPnpmWorkspace(tmpDir, [
@@ -1092,6 +1167,7 @@ describe("init() integration", () => {
     ]);
 
     await init({ yes: true });
+    expect(fetchMock).not.toHaveBeenCalled();
 
     const specDir = path.join(tmpDir, PATHS.SPEC);
     // Per-package spec dirs created with sanitized names (scope stripped)

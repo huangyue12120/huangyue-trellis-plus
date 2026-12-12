@@ -118,7 +118,7 @@ program
   .option("--append", "Only add missing files when using template")
   .option(
     "-r, --registry <source>",
-    "Use a custom template registry (e.g., gh:myorg/myrepo/specs)",
+    "Explicit third-party template registry (required with --template)",
   )
   .option(
     "--workflow <id>",
@@ -126,7 +126,7 @@ program
   )
   .option(
     "--workflow-source <source>",
-    "Custom marketplace source for the --workflow lookup (e.g., gh:myorg/myrepo/marketplace)",
+    "Explicit source required for non-native --workflow templates",
   )
   .action(async (options: Record<string, unknown>) => {
     try {
@@ -312,7 +312,7 @@ program
 program
   .command("workflow")
   .description(
-    "List or switch the project's .trellis/workflow.md template (native, tdd, channel-driven-subagent-dispatch, or marketplace)",
+    "List or switch the project's .trellis/workflow.md template (bundled native by default)",
   )
   .option(
     "-t, --template <id>",
@@ -320,7 +320,7 @@ program
   )
   .option(
     "-m, --marketplace <source>",
-    "Custom marketplace source (e.g., gh:myorg/myrepo/marketplace)",
+    "Explicit third-party source for listing or selecting non-native workflows",
   )
   .option("--list", "List available workflow templates and exit")
   .option("-f, --force", "Overwrite a modified workflow.md without asking")

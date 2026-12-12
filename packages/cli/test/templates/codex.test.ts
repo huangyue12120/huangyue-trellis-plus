@@ -69,13 +69,16 @@ describe("codex native sub-agent hooks", () => {
       >;
     };
 
-    expect(config.hooks.UserPromptSubmit).toHaveLength(1);
-    expect(config.hooks.UserPromptSubmit[0]?.hooks[0]?.command).toContain(
-      ".codex/hooks/inject-workflow-state.py",
-    );
+    const promptHandlers = config.hooks.UserPromptSubmit.flatMap((group) => group.hooks);
+    expect(promptHandlers.filter((handler) =>
+      handler.command.includes(".codex/hooks/inject-workflow-state.py"),
+    )).toHaveLength(1);
 
-    expect(config.hooks.SubagentStart).toHaveLength(1);
-    const subagentStart = config.hooks.SubagentStart[0];
+    const subagentStart = config.hooks.SubagentStart.find((group) =>
+      group.hooks.some((handler) =>
+        handler.command.includes(".codex/hooks/inject-subagent-context.py"),
+      ),
+    );
     expect(subagentStart?.matcher).toBe(
       "^(?:trellis-implement|trellis-check|trellis-research)$",
     );
@@ -87,6 +90,19 @@ describe("codex native sub-agent hooks", () => {
     expect(subagentStart?.hooks[0]?.command).toContain(
       ".codex/hooks/inject-subagent-context.py",
     );
+    for (const event of [
+      "SessionStart", "SessionEnd", "PreCompact", "PostCompact",
+      "PreToolUse", "PostToolUse", "UserPromptSubmit", "SubagentStart",
+      "SubagentStop", "Stop",
+    ]) {
+      const memoryGroups = config.hooks[event].filter((group) =>
+        group.hooks.some((handler) =>
+          handler.command.includes(".codex/hooks/agent-memory.py"),
+        ),
+      );
+      expect(memoryGroups).toHaveLength(1);
+      expect(memoryGroups[0]?.matcher).toBeUndefined();
+    }
   });
 });
 

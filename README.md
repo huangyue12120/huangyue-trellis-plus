@@ -1,168 +1,162 @@
-<p align="center">
-<picture>
-<source srcset="assets/trellis.png" media="(prefers-color-scheme: dark)">
-<source srcset="assets/trellis.png" media="(prefers-color-scheme: light)">
-<img src="assets/trellis.png" alt="Trellis Logo" width="500" style="image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges;">
-</picture>
-</p>
+# huangyue trellis plus
 
-<p align="center">
-<strong>An out-of-the-box engineering framework for AI coding.</strong><br/>
-<sub>AI writes code fast, but every session it starts from scratch — no memory of your project, your conventions, or your team's requirements. Trellis persists specs, tasks, and memory into your repo, so any coding agent works to your engineering standards.</sub>
-</p>
+A Trellis-derived engineering distribution with task memory, project memory,
+and an optional Herdr orchestration path. It retains the `trellis` and `tl`
+commands and integrates memory setup into `trellis init`.
 
-<p align="center">
-<a href="./README_CN.md">简体中文</a> •
-<a href="https://docs.trytrellis.app/">Docs</a> •
-<a href="https://docs.trytrellis.app/start/install-and-first-task">Quick Start</a> •
-<a href="https://docs.trytrellis.app/advanced/multi-platform">Supported Platforms</a> •
-<a href="https://docs.trytrellis.app/start/real-world-scenarios">Use Cases</a>
-</p>
+[简体中文](README_CN.md) · [Source delivery](SOURCE.md) · [Notices](NOTICE)
 
-<p align="center">
-<a href="https://www.npmjs.com/package/@mindfoldhq/trellis"><img src="https://img.shields.io/npm/v/@mindfoldhq/trellis.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
-<a href="https://www.npmjs.com/package/@mindfoldhq/trellis"><img src="https://img.shields.io/npm/dw/@mindfoldhq/trellis?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/stargazers"><img src="https://img.shields.io/github/stars/mindfold-ai/Trellis?style=flat-square&color=eab308" alt="stars" /></a>
-<a href="https://docs.trytrellis.app/"><img src="https://img.shields.io/badge/docs-trytrellis.app-0f766e?style=flat-square" alt="docs" /></a>
-<a href="https://discord.com/invite/tWcCZ3aRHc"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/issues"><img src="https://img.shields.io/github/issues/mindfold-ai/Trellis?style=flat-square&color=e67e22" alt="open issues" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/pulls"><img src="https://img.shields.io/github/issues-pr/mindfold-ai/Trellis?style=flat-square&color=9b59b6" alt="open PRs" /></a>
-<a href="https://deepwiki.com/mindfold-ai/Trellis"><img src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" alt="Ask DeepWiki" /></a>
-<a href="https://chatgpt.com/?q=Explain+the+project+mindfold-ai/Trellis+on+GitHub"><img src="https://img.shields.io/badge/Ask-ChatGPT-74aa9c?style=flat-square&logo=openai&logoColor=white" alt="Ask ChatGPT" /></a>
-</p>
+This is an independently maintained fork of
+[Trellis](https://github.com/mindfold-ai/Trellis), based on commit
+`f089cb3286071199e84118dee86b6d76aab032f1` (upstream `0.6.17`).
+Derivative releases use **AGPL-3.0-only**. Upstream notices and dependency
+licenses remain applicable.
 
-<p align="center">
-<img src="assets/trellis-demo.gif" alt="Trellis workflow demo" width="100%">
-</p>
+## Distribution status
 
-## Why Trellis?
+The proposed `0.2.0` fork baseline is under development and has not been
+released. The earlier `0.1.0` prototype provided only `agent-memory`; it did not
+provide this fork's `trellis init` workflow. Do not treat a successful install
+of the prototype as installation of the complete product.
 
-| Capability | What it changes |
+| Capability | Current boundary |
 | --- | --- |
-| **Auto-injected specs** | Write conventions once in `.trellis/spec/`, then let Trellis inject the relevant context into each session instead of repeating yourself. |
-| **Task-centered workflow** | Keep PRDs, implementation context, review context, and task status in `.trellis/tasks/` so AI work stays structured. |
-| **Project memory** | Journals in `.trellis/workspace/` preserve what happened last time, so each new session starts with real context. |
-| **Team-shared standards** | Specs live in the repo, so one person's hard-won workflow or rule can benefit the whole team. |
-| **Multi-platform setup** | Bring the same Trellis structure to 22 AI coding platforms instead of rebuilding your workflow per tool. |
+| Trellis workflow | Inherited task, spec, research, implementation, check, and journal facilities |
+| Codex memory setup | Integrated into this source tree's init/update templates; generated configuration still requires host activation and review |
+| Memory capture and recovery | Local events, explicit task/session scope, checkpoints, and bounded recovery context |
+| Curated Matt Pocock workflow methods | Planned integration; listing a method does not mean its skill is bundled |
+| Task semantic notes and project memory promotion | Planned; raw capture does not approve a decision or promote it |
+| Herdr MCP/plugin adapter | Planned optional integration |
 
-## Prerequisites:
+## Install and initialize
 
-- **Node.js** >= 18
-- **Python** >= 3.9
+After the fork version has passed its release gates and is available on npm:
 
-## Quick Start
-
-```bash
-# 1. Install Trellis
-npm install -g @mindfoldhq/trellis@latest
-
-# 2. Initialize in your repo
-trellis init -u your-name
-
-# 3. Or initialize with the platforms you actually use
-trellis init --cursor --opencode --codex -u your-name
+```sh
+npm install -g @huangyue12120/huangyue-trellis-plus@0.2.0
+trellis --version
+cd your-project
+trellis init --codex -u your-name
 ```
 
-See the [Quick Start](https://docs.trytrellis.app/start/install-and-first-task) and [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform) guides for setup details.
+The fork and official Trellis expose the same executable names. Check
+`which trellis` on POSIX or `where trellis` on Windows when changing
+distributions. Never resolve an npm executable conflict with an automatic
+forced overwrite.
 
-## How to Use
+For local development before publication:
 
-The workflow is simple:
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+node packages/cli/bin/trellis.js --version
+```
 
-1. **Describe what you want** in natural language.
-2. **Brainstorm** with the AI one question at a time until the PRD is clear, then implementation begins.
-3. **Let it run** — the AI calls Trellis Implement and auto-checks the result against specs, lint, type-check, and tests.
-4. **Type `/trellis:finish-work`** when the work is done or the session context fills up. Trellis archives the task and updates journals.
+The inherited CLI requires Node.js 18.17+ and Python 3.9+. The initial
+AgentMemory support target is Codex on Linux/POSIX; other hosts and minimum
+Python versions require their own runtime evidence. Development and release
+builds use the pnpm version pinned in `package.json`.
 
-## How It Works
+## Template sources
 
-Trellis runs a 4-phase loop with auto-invoked skills and sub-agents:
+Initialization and `trellis workflow --list` use bundled templates by default.
+The bundled workflow is `native`; third-party workflow variants and spec
+registries require an explicit source:
 
-1. **Plan** — `trellis-brainstorm` walks through requirements one question at a time and writes `prd.md`. Research-heavy items go to a `trellis-research` sub-agent. The result is curated specs + research files referenced from `implement.jsonl` / `check.jsonl`.
-2. **Implement** — a `trellis-implement` sub-agent writes code from the PRD with the curated context auto-injected, no git commit.
-3. **Verify** — a `trellis-check` sub-agent reviews the diff against specs and runs lint, type-check, and tests, self-fixing where it can.
-4. **Finish** — a final check runs, then `trellis-update-spec` promotes new learnings back into `.trellis/spec/` so the next session starts smarter.
+```sh
+trellis init --codex --registry gh:your-org/your-templates --template your-spec
+trellis init --codex --workflow-source gh:your-org/your-templates --workflow your-workflow
+trellis workflow --marketplace gh:your-org/your-templates --list
+trellis workflow --marketplace gh:your-org/your-templates --template your-workflow
+```
 
-## Resources
+An explicitly selected spec registry is saved in `.trellis/config.yaml` for
+subsequent updates. A selected remote workflow remains a local, user-managed
+copy. Review the source and its license before using external templates.
+This fork does not include the upstream Marketplace submodule or silently
+fetch templates from it. The pinned `docs-site` submodule is retained as
+upstream documentation; its examples may describe upstream defaults.
 
-| Need                            | Link                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| Install Trellis in a repo       | [Quick Start](https://docs.trytrellis.app/start/install-and-first-task)        |
-| Understand platform differences | [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform)     |
-| See the workflow in practice    | [Real-World Scenarios](https://docs.trytrellis.app/start/real-world-scenarios) |
-| Start from spec templates       | [Spec Templates](https://docs.trytrellis.app/templates/specs-index)            |
-| Track releases                  | [Changelog](https://docs.trytrellis.app/changelog)                             |
+## What initialization prepares
 
-## FAQ
+In addition to Trellis tasks, specs, workflow, and Codex helpers,
+`trellis init --codex` prepares:
 
-<details>
-<summary><strong>How is Trellis different from <code>CLAUDE.md</code>, <code>AGENTS.md</code>, or <code>.cursorrules</code>?</strong></summary>
+- `.trellis/scripts/agent_memory/`: project-local Python runtime.
+- `.trellis/project.json`: stable project/worktree identity.
+- `.codex/agent-memory.json`: local memory configuration.
+- `.codex/hooks/agent-memory.py`: project-relative Hook entry.
+- `.codex/hooks.json`: Trellis and memory handlers.
 
-Those files are useful entry points, but they tend to become monolithic. Trellis adds scoped specs, task PRDs, workflow gates, workspace memory, and platform-aware generated files around them.
+No separate memory-package installation is required for this path. Existing
+project configuration must be preserved or reviewed during updates.
 
-</details>
+Generated Hooks are **configured, not host verified**. Enable Hooks in the
+supported Codex host, establish project trust, review Hooks through the host's
+approval interface, and restart the session as required by that host. Static
+configuration checks do not establish event delivery or correct recovery.
 
-<details>
-<summary><strong>Is Trellis only for Claude Code?</strong></summary>
+## Everyday workflow
 
-No. Trellis is a project layer that works across multiple coding agents and IDEs.
+Describe the intended outcome in natural language. Trellis reads project
+conventions, routes unclear requirements to `trellis-brainstorm`, and keeps
+requirements in task PRDs. Complex tasks also have a design and implementation
+plan. After implementation is authorized, the implementation/check agents
+work against that task context, and `trellis-update-spec` captures reusable
+engineering guidance.
 
-</details>
+Memory records source observations under explicit project, worktree, task,
+session, agent, and run identities. Missing task binding remains unassigned.
+Restarting or saying “continue” must recheck current task files and worktree
+state; it does not create new authority or turn interrupted tests into passes.
+Raw events remain local by default, without an external model call.
 
-<details>
-<summary><strong>Is Trellis for solo developers or teams?</strong></summary>
+## Product direction and references
 
-Both. Solo developers use it for memory and repeatable workflow. Teams get the larger benefit: shared standards, task boundaries, reviewable context, and platform portability.
+The complete workflow target is idea → clarification → specification → task
+breakdown → authorized implementation → verification → review → delivery →
+recovery after interruption. Small changes should retain a short path.
 
-</details>
+- **Trellis** supplies task authority, lifecycle, specs, platform integration,
+  and the implementation/check workflow.
+- **Matt Pocock's skills** are a candidate workflow library. Clarification,
+  specification, ticketing, TDD, exploration, prototyping, architecture review,
+  and implementation methods need individual selection and Trellis adaptation.
+- **claude-mem** is an architectural reference for capture, Hooks, storage,
+  and retrieval.
+- **[write-notes-like-deepseek](https://github.com/czm15053/write-notes-like-deepseek)**
+  is the required “DSH docs” reference for memory-note structure: problem,
+  decision, actual alternatives, consequences, and evidence.
+- **Herdr** is an optional orchestration source. Its future MCP/plugin adapter
+  should expose Agent creation, messages, state, and results without repeatedly
+  reading Herdr documentation. Agent/process completion remains distinct from
+  business verification.
 
-<details>
-<summary><strong>Do I have to write every spec file manually?</strong></summary>
+These references do not imply that their source or skills are already bundled.
+Task memory follows the task; reviewed long-term decisions follow the project.
 
-No. Many teams start by letting AI draft specs from existing code and then tighten the important parts by hand. Trellis works best when you keep the high-signal rules explicit and versioned.
+## Maintenance and release
 
-</details>
+Use `trellis update --dry-run` to review generated-file updates and
+`trellis uninstall --dry-run` to review removal. Task, spec, workspace, identity,
+and memory data are retained by this fork's removal policy.
 
-<details>
-<summary><strong>Can teams use this without constant conflicts?</strong></summary>
+Both npm packages share one version:
 
-Yes. Personal workspace journals stay separate per developer, while shared specs and tasks stay in the repo where they can be reviewed and improved like any other project artifact.
+- `@huangyue12120/huangyue-trellis-plus`
+- `@huangyue12120/huangyue-trellis-plus-core`
 
-</details>
+Every official release must provide matching complete source, pinned submodule
+source, lockfile, offline build inputs, exact npm tarballs, a release manifest,
+and checksums. See [SOURCE.md](SOURCE.md) for reconstruction instructions and
+limits. Publication uses the already verified tarballs, without repacking.
 
-<details>
-<summary><strong>Can I temporarily compare a project with and without Trellis?</strong></summary>
-
-Yes. `trellis ablate` temporarily removes all supported project-owned Trellis
-surfaces after creating a verified recovery transaction outside the project.
-Start a fresh agent session for the comparison, then run `trellis restore` to
-recover the exact prior state. Use `--dry-run` to preview either operation.
-The private recovery transaction includes exact `.trellis` task, spec, and
-workspace bytes, which may contain user-authored sensitive text, and is kept
-until restore verifies successfully.
-
-This is different from `trellis uninstall` (permanent removal) and
-`TRELLIS_HOOKS=0` (hooks only). Ablation does not launch agents, manage
-worktrees, hide Git changes, or remove the global CLI, channel logs, or host
-transcripts. If a managed path changes while ablated, restore refuses all
-writes until the conflict is resolved.
-
-</details>
-
-## Star History
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=mindfold-ai/Trellis&type=Date)](https://star-history.dera.page/#mindfold-ai/Trellis&Date)
-
-## Community & Resources
-
-- [Official Docs](https://docs.trytrellis.app/)
-- [GitHub Issues](https://github.com/mindfold-ai/Trellis/issues)
-- [Discord](https://discord.com/invite/tWcCZ3aRHc)
-- [Tech Blog](https://docs.trytrellis.app/blog)
-
-<p align="center">
-<a href="https://github.com/mindfold-ai/Trellis">Official Repository</a> •
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE">AGPL-3.0 License</a> •
-Built by <a href="https://github.com/mindfold-ai">Mindfold</a>
-</p>
+```sh
+pnpm build
+pnpm typecheck
+pnpm lint
+pnpm test
+node scripts/release-artifacts.test.mjs
+pnpm release:check
+pnpm release:plan
+```

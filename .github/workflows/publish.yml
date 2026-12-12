@@ -1,92 +1,138 @@
-name: Publish to npm
+name: Publish verified release artifacts
 
-# Both event sources stay wired so a published GitHub Release and a raw
-# `v*` tag push both fire a publish. The shared release-preflight script
-# makes reruns idempotent: if a package version is already on npm it is
-# skipped, so duplicate triggers do not produce duplicate publishes.
 on:
-  release:
-    types: [published]
   push:
     tags:
       - "v*"
 
 concurrency:
-  group: publish-${{ github.ref_name || github.ref }}
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  publish:
+  artifacts:
+    if: github.repository == 'huangyue12120/huangyue-trellis-plus'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      # Required for npm provenance attestations.
-      id-token: write
+      contents: write
+    env:
+      RELEASE_DIRECTORY: ${{ runner.temp }}/release-artifacts
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout tagged source and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
           submodules: recursive
+          persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "20"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24.22.3"
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Require a release commit on main and matching versions
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          node packages/cli/scripts/release-preflight.js check-versions --require-tag
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = false
+
+      - name: Reuse an existing complete release without changing its assets
+        id: existing
+        run: |
+          mkdir -p "$RELEASE_DIRECTORY"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/release.json" 2> "$RUNNER_TEMP/release-error"; then
+            gh release download "$GITHUB_REF_NAME" --dir "$RELEASE_DIRECTORY"
+            node scripts/release-artifacts.mjs verify-release "$RELEASE_DIRECTORY" "$RUNNER_TEMP/release.json"
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          elif rg -q 'HTTP 404' "$RUNNER_TEMP/release-error"; then
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/release-error"
+            exit 1
+          fi
+
+      - name: Set up pinned pnpm
+        if: steps.existing.outputs.reused != 'true'
+        uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061
         with:
           version: 10.32.1
 
-      - name: Install dependencies
+      - name: Install locked build dependencies
+        if: steps.existing.outputs.reused != 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Verify version alignment (core, cli, git tag)
-        run: node packages/cli/scripts/release-preflight.js check-versions --require-tag
+      - name: Build, typecheck, lint, and test
+        if: steps.existing.outputs.reused != 'true'
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          node --test scripts/release-artifacts.test.mjs
 
-      - name: Typecheck (core + cli)
-        run: pnpm typecheck
+      - name: Pack once and assemble complete source and build inputs
+        if: steps.existing.outputs.reused != 'true'
+        run: node scripts/release-artifacts.mjs prepare "$RELEASE_DIRECTORY"
 
-      # Build before test: integration tests spawn the real CLI via
-      # bin/trellis.js, which imports dist/ and needs build output to exist.
-      - name: Build (core then cli)
-        run: pnpm build
+      - name: Rebuild offline and compare both npm packages
+        run: node scripts/release-artifacts.mjs rebuild "$RELEASE_DIRECTORY"
 
-      - name: Test (core + cli)
-        run: pnpm test
+      - name: Make corresponding source available before npm publication
+        if: steps.existing.outputs.reused != 'true'
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RELEASE_DIRECTORY"/* \
+            --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "Verified npm tarballs, matching complete corresponding source, build inputs, and SHA-256 checksums. See SOURCE.md."
 
-      - name: Verify packed CLI pins core to exact version
-        run: node packages/cli/scripts/release-preflight.js verify-packed-cli
+      - name: Download and verify the publicly served release assets
+        run: |
+          mkdir "$RUNNER_TEMP/public-release"
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/public-release"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/public-release.json"
+          node scripts/release-artifacts.mjs verify-release "$RUNNER_TEMP/public-release" "$RUNNER_TEMP/public-release.json"
+          cmp "$RELEASE_DIRECTORY/release-manifest.json" "$RUNNER_TEMP/public-release/release-manifest.json"
 
-      - name: Compute publish plan
-        id: plan
-        run: node packages/cli/scripts/release-preflight.js publish-plan --github
+      - name: Transfer the verified artifacts to the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-release-${{ github.ref_name }}
+          path: ${{ env.RELEASE_DIRECTORY }}/*
+          if-no-files-found: error
+          retention-days: 90
 
-      - name: Publish @mindfoldhq/trellis-core
-        if: steps.plan.outputs.core_publish == 'true'
-        run: pnpm publish --access public --no-git-checks --tag ${{ steps.plan.outputs.tag }}
-        working-directory: packages/core
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+  publish:
+    needs: artifacts
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout verification tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
 
-      - name: Skip @mindfoldhq/trellis-core (already on npm)
-        if: steps.plan.outputs.core_publish != 'true'
-        run: echo "@mindfoldhq/trellis-core@${{ steps.plan.outputs.version }} already published; skipping."
+      - name: Set up Node.js for npm OIDC
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.3"
+          registry-url: "https://registry.npmjs.org"
 
-      - name: Publish @mindfoldhq/trellis
-        if: steps.plan.outputs.cli_publish == 'true'
-        run: pnpm publish --access public --no-git-checks --tag ${{ steps.plan.outputs.tag }}
-        working-directory: packages/cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+      - name: Install pinned npm with trusted publishing support
+        run: npm install --global npm@11.6.2 --ignore-scripts
 
-      - name: Skip @mindfoldhq/trellis (already on npm)
-        if: steps.plan.outputs.cli_publish != 'true'
-        run: echo "@mindfoldhq/trellis@${{ steps.plan.outputs.version }} already published; skipping."
+      - name: Download the exact preverified artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-release-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release-artifacts
 
-      - name: Verify published packages on public npm
-        run: node packages/cli/scripts/release-preflight.js verify-npm --package all
+      - name: Publish core then CLI using OIDC, without repacking
+        run: node scripts/release-artifacts.mjs publish "$RUNNER_TEMP/release-artifacts"

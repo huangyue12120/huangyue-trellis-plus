@@ -8,10 +8,8 @@ import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import type { AITool } from "../types/ai-tools.js";
 import { VERSION, PACKAGE_NAME } from "../constants/version.js";
 import {
-  getMigrationsForVersion,
-  getAllMigrations,
-  getMigrationMetadata,
-  getConfigSectionsAddedBetween,
+  createMigrationRegistry,
+  type MigrationRegistry,
 } from "../migrations/index.js";
 import type {
   ConfigSectionAdded,
@@ -32,6 +30,7 @@ import {
   shouldExcludeFromHash,
 } from "../utils/template-hash.js";
 import { compareVersions } from "../utils/compare-versions.js";
+import { requireMatchingDistribution } from "../utils/distribution.js";
 import { toPosix } from "../utils/posix.js";
 import { setupProxy } from "../utils/proxy.js";
 import { emptyTaskJson } from "../utils/task-json.js";
@@ -60,6 +59,10 @@ import {
 } from "../configurators/index.js";
 import { replacePythonCommandLiterals } from "../configurators/shared.js";
 import { preserveCodexAgentModelKeys } from "../configurators/codex.js";
+import {
+  preserveAgentMemoryConfig,
+  preserveProjectIdentity,
+} from "../configurators/agent-memory.js";
 import { printZcodeSetupHint } from "../configurators/zcode.js";
 import { ensureGitattributes } from "../configurators/workflow.js";
 import { pruneOrphanManifestKeys } from "../utils/manifest-prune.js";
@@ -93,6 +96,21 @@ export interface UpdateOptions {
   allowDowngrade?: boolean;
   migrate?: boolean;
 }
+
+/**
+ * Explicit runtime dependencies for update().
+ *
+ * Production callers omit this and get the product release line. Tests that
+ * exercise inherited upstream migrations inject the upstream registry and
+ * version instead of rewriting module state, which keeps the product boundary
+ * in the runtime and makes the suite order-independent.
+ */
+export interface UpdateDependencies {
+  version?: string;
+  migrationRegistry?: MigrationRegistry;
+}
+
+const PRODUCT_MIGRATIONS = createMigrationRegistry("product");
 
 interface FileChange {
   path: string;
@@ -867,6 +885,7 @@ async function collectTemplateFiles(
   bypassUpdateSkip = false,
 ): Promise<Map<string, string>> {
   const files = new Map<string, string>();
+  preserveProjectIdentity(cwd, files);
   const platforms = getConfiguredPlatforms(cwd);
   if (extraPlatforms) {
     for (const p of extraPlatforms) {
@@ -928,6 +947,7 @@ async function collectTemplateFiles(
   // as a modified-file conflict by the hash comparison below.
   if (platforms.has("codex")) {
     preserveCodexAgentModelKeys(cwd, files);
+    preserveAgentMemoryConfig(cwd, files);
   }
 
   preserveExistingClaudeStatusLine(cwd, files);
@@ -1351,9 +1371,9 @@ function createFullBackup(cwd: string): string | null {
 /**
  * Update version file
  */
-function updateVersionFile(cwd: string): void {
+function updateVersionFile(cwd: string, version: string): void {
   const versionPath = path.join(cwd, DIR_NAMES.WORKFLOW, ".version");
-  fs.writeFileSync(versionPath, VERSION);
+  fs.writeFileSync(versionPath, version);
 }
 
 /**
@@ -2093,13 +2113,25 @@ export function renameTracesToJournal(workspaceDir: string): {
 /**
  * Main update command
  */
-export async function update(options: UpdateOptions): Promise<void> {
+export async function update(
+  options: UpdateOptions,
+  dependencies: UpdateDependencies = {},
+): Promise<void> {
   const cwd = process.cwd();
+  const migrations = dependencies.migrationRegistry ?? PRODUCT_MIGRATIONS;
+  const cliVersion = dependencies.version ?? VERSION;
 
   // Check if Trellis is initialized
   if (!fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))) {
     console.log(chalk.red("Error: Trellis not initialized in this directory."));
     console.log(chalk.gray("Run 'trellis init' first."));
+    return;
+  }
+
+  try {
+    requireMatchingDistribution(cwd);
+  } catch (error) {
+    console.log(chalk.red(`Error: ${(error as Error).message}`));
     return;
   }
 
@@ -2111,7 +2143,6 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   // Get versions
   const projectVersion = getInstalledVersion(cwd);
-  const cliVersion = VERSION;
   const latestNpmVersion = await getLatestNpmVersion();
 
   // Version comparison
@@ -2236,7 +2267,7 @@ export async function update(options: UpdateOptions): Promise<void> {
     cliVsProject > 0 &&
     projectVersion !== "unknown" &&
     (() => {
-      const md = getMigrationMetadata(projectVersion, cliVersion);
+      const md = migrations.getMigrationMetadata(projectVersion, cliVersion);
       return md.breaking && md.recommendMigrate;
     })();
 
@@ -2252,7 +2283,7 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   // Collect safe-file-delete items from ALL manifests (hash match is the safety net)
   // This runs regardless of version — unknown version still gets safe cleanup
-  const allMigrations = getAllMigrations();
+  const allMigrations = migrations.getAllMigrations();
   const safeFileDeletes = collectSafeFileDeletes(
     allMigrations,
     cwd,
@@ -2266,7 +2297,7 @@ export async function update(options: UpdateOptions): Promise<void> {
   // Check for pending regular migrations (skip if unknown version)
   let pendingMigrations = isUnknownVersion
     ? []
-    : getMigrationsForVersion(projectVersion, cliVersion);
+    : migrations.getMigrationsForVersion(projectVersion, cliVersion);
 
   // Also check for "orphaned" migrations - where source still exists but version says we shouldn't migrate
   // This handles cases where version was updated but migrations weren't applied
@@ -2334,7 +2365,10 @@ export async function update(options: UpdateOptions): Promise<void> {
       cliVsProject > 0 &&
       projectVersion !== "unknown"
     ) {
-      const gateMetadata = getMigrationMetadata(projectVersion, cliVersion);
+      const gateMetadata = migrations.getMigrationMetadata(
+        projectVersion,
+        cliVersion,
+      );
       if (gateMetadata.breaking && gateMetadata.recommendMigrate) {
         console.log(
           chalk.bgRed.white.bold(" ✖ MIGRATION REQUIRED ") +
@@ -2448,7 +2482,7 @@ export async function update(options: UpdateOptions): Promise<void> {
       console.log(chalk.green("✓ Already up to date!"));
     } else {
       // Version changed but no file changes needed — still update the version stamp
-      updateVersionFile(cwd);
+      updateVersionFile(cwd, cliVersion);
       if (isUpgrade) {
         console.log(
           chalk.green(
@@ -2480,7 +2514,10 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   // Show breaking change warning before confirm
   if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const preConfirmMetadata = getMigrationMetadata(projectVersion, cliVersion);
+    const preConfirmMetadata = migrations.getMigrationMetadata(
+      projectVersion,
+      cliVersion,
+    );
     if (preConfirmMetadata.breaking) {
       console.log(chalk.cyan("═".repeat(60)));
       console.log(
@@ -2692,7 +2729,7 @@ export async function update(options: UpdateOptions): Promise<void> {
   // on already-migrated files is a no-op. Skipped on unknown / downgrade.
   let configSectionsAppended = 0;
   if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const sectionEntries = getConfigSectionsAddedBetween(
+    const sectionEntries = migrations.getConfigSectionsAddedBetween(
       projectVersion,
       cliVersion,
     );
@@ -2707,7 +2744,7 @@ export async function update(options: UpdateOptions): Promise<void> {
   }
 
   // Update version file
-  updateVersionFile(cwd);
+  updateVersionFile(cwd, cliVersion);
 
   // Update template hashes for new, auto-updated, and overwritten files
   const filesToHash = new Map<string, string>(unchangedFileHashRepairs);
@@ -2776,7 +2813,10 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   // Create migration task if there are breaking changes with migration guides
   if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const metadata = getMigrationMetadata(projectVersion, cliVersion);
+    const metadata = migrations.getMigrationMetadata(
+      projectVersion,
+      cliVersion,
+    );
 
     if (metadata.breaking && metadata.migrationGuides.length > 0) {
       // Create task directory
@@ -2885,7 +2925,10 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   // Display breaking change warnings at the very end (so they don't scroll off screen)
   if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const finalMetadata = getMigrationMetadata(projectVersion, cliVersion);
+    const finalMetadata = migrations.getMigrationMetadata(
+      projectVersion,
+      cliVersion,
+    );
 
     if (finalMetadata.breaking || finalMetadata.changelog.length > 0) {
       console.log("");

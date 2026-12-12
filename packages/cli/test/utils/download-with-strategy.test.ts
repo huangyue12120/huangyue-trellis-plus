@@ -35,7 +35,7 @@ describe("downloadWithStrategy — #383 preferOffline removed", () => {
     const destDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-dl-"));
     fs.rmSync(destDir, { recursive: true, force: true });
 
-    await downloadWithStrategy("gh:org/repo/spec", destDir, "skip");
+    await downloadWithStrategy("gh:org/repo/spec", destDir, "skip", null);
 
     expect(downloadTemplateMock).toHaveBeenCalledTimes(1);
     const options = downloadTemplateMock.mock.calls[0][1];
@@ -48,7 +48,7 @@ describe("downloadWithStrategy — #383 preferOffline removed", () => {
     const destDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-dl-"));
     fs.writeFileSync(path.join(destDir, "existing.txt"), "old");
 
-    await downloadWithStrategy("gh:org/repo/spec", destDir, "overwrite");
+    await downloadWithStrategy("gh:org/repo/spec", destDir, "overwrite", null);
 
     expect(downloadTemplateMock).toHaveBeenCalledTimes(1);
     const options = downloadTemplateMock.mock.calls[0][1];
@@ -61,7 +61,7 @@ describe("downloadWithStrategy — #383 preferOffline removed", () => {
     const destDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-dl-"));
     fs.writeFileSync(path.join(destDir, "existing.txt"), "old");
 
-    await downloadWithStrategy("gh:org/repo/spec", destDir, "append");
+    await downloadWithStrategy("gh:org/repo/spec", destDir, "append", null);
 
     expect(downloadTemplateMock).toHaveBeenCalledTimes(1);
     const options = downloadTemplateMock.mock.calls[0][1];

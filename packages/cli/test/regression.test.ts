@@ -18,13 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearManifestCache,
-  getAllMigrations,
-  getAllMigrationVersions,
-  getMigrationsForVersion,
-  hasPendingMigrations,
-} from "../src/migrations/index.js";
+import { createMigrationRegistry } from "../src/migrations/index.js";
 import { isManagedPath } from "../src/configurators/index.js";
 import { AI_TOOLS } from "../src/types/ai-tools.js";
 import { PATHS } from "../src/constants/paths.js";
@@ -69,6 +63,14 @@ import {
 } from "../src/templates/markdown/index.js";
 import * as markdownExports from "../src/templates/markdown/index.js";
 import { TrellisContext } from "../src/templates/opencode/lib/trellis-context.js";
+
+const {
+  clearManifestCache,
+  getAllMigrations,
+  getAllMigrationVersions,
+  getMigrationsForVersion,
+  hasPendingMigrations,
+} = createMigrationRegistry("upstream");
 
 afterEach(() => {
   clearManifestCache();
@@ -10122,7 +10124,9 @@ describe("regression: Codex uses native SubagentStart context delivery", () => {
         }[];
       };
     };
-    const subagentStart = config.hooks.SubagentStart?.[0];
+    const subagentStart = config.hooks.SubagentStart?.find(
+      (group) => group.matcher === "^(?:trellis-implement|trellis-check|trellis-research)$",
+    );
 
     expect(config.hooks.UserPromptSubmit).toBeDefined();
     expect(subagentStart?.matcher).toBe(

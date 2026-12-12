@@ -41,10 +41,10 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isProductVersion, PACKAGE_NAME } from "./product-release-line.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MANIFESTS_DIR = path.join(__dirname, "../src/migrations/manifests");
-const PACKAGE_NAME = "@mindfoldhq/trellis";
+const MANIFESTS_DIR = path.join(__dirname, "../src/migrations/product-manifests");
 
 /**
  * Check whether `version` is already published on npm. Returns false on network
@@ -69,6 +69,9 @@ function versionOnNpm(version) {
  * it breaks the update chain for users at adjacent versions.
  */
 function guardAgainstPublishedManifest(version, manifestPath, allowOverwrite) {
+  if (!isProductVersion(version)) {
+    throw new Error("The product migration chain starts at 0.2.0; prototype history cannot be rewritten.");
+  }
   const exists = fs.existsSync(manifestPath);
   const onNpm = versionOnNpm(version);
 
@@ -204,6 +207,7 @@ async function main() {
     const manifestPath = path.join(MANIFESTS_DIR, `${data.version}.json`);
     guardAgainstPublishedManifest(data.version, manifestPath, data.force === true);
     const manifest = {
+      distribution: PACKAGE_NAME,
       version: data.version,
       description: data.description,
       breaking,
@@ -238,6 +242,7 @@ async function main() {
     guardAgainstPublishedManifest(version, manifestPath, args.includes("--force"));
 
     const manifest = {
+      distribution: PACKAGE_NAME,
       version,
       description: unescapeLiterals(descriptionArg),
       breaking: isBreaking,
@@ -275,6 +280,9 @@ async function main() {
   try {
     // Get version
     const version = await askQuestion(rl, "Version", suggestedVersion);
+    if (!isProductVersion(version)) {
+      throw new Error("The product migration chain starts at 0.2.0.");
+    }
 
     // Check if manifest already exists (local) or is already on npm.
     const manifestPath = path.join(MANIFESTS_DIR, `${version}.json`);
@@ -337,6 +345,7 @@ async function main() {
 
     // Build manifest
     const manifest = {
+      distribution: PACKAGE_NAME,
       version,
       description,
       breaking,

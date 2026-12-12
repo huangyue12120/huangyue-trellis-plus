@@ -2,7 +2,7 @@
  * Unit tests for the workflow template resolver.
  *
  * Native resolution is offline (no fetch). Marketplace resolution is exercised
- * by stubbing `fetch` on the default Trellis marketplace URL.
+ * by stubbing `fetch` on an explicitly supplied registry URL.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,8 @@ import {
   resolveWorkflowTemplate,
 } from "../../src/utils/workflow-resolver.js";
 import { workflowMdTemplate } from "../../src/templates/trellis/index.js";
+
+const source = "gh:example/workflows";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,6 +32,15 @@ describe("resolveWorkflowTemplate(native)", () => {
 });
 
 describe("resolveWorkflowTemplate(marketplace)", () => {
+  it("rejects non-native workflows without an explicit source before any fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(resolveWorkflowTemplate("tdd")).rejects.toThrow(
+      /--workflow-source.*--marketplace/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("fetches index.json, finds the workflow entry, and downloads its content", async () => {
     const index = {
       version: 1,
@@ -65,7 +76,7 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       }),
     );
 
-    const resolved = await resolveWorkflowTemplate("tdd");
+    const resolved = await resolveWorkflowTemplate("tdd", { source });
     expect(resolved.id).toBe("tdd");
     expect(resolved.source).toBe("marketplace");
     expect(resolved.content).toBe(fakeContent);
@@ -90,10 +101,10 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       ),
     );
 
-    await expect(resolveWorkflowTemplate("does-not-exist")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("does-not-exist", { source })).rejects.toThrow(
       WorkflowResolveError,
     );
-    await expect(resolveWorkflowTemplate("does-not-exist")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("does-not-exist", { source })).rejects.toThrow(
       /workflow template/i,
     );
   });
@@ -104,7 +115,7 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       vi.fn(async () => new Response("", { status: 500 })),
     );
 
-    await expect(resolveWorkflowTemplate("tdd")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("tdd", { source })).rejects.toThrow(
       /workflow template index/i,
     );
   });
@@ -128,7 +139,7 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       ),
     );
 
-    await expect(resolveWorkflowTemplate("broken")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("broken", { source })).rejects.toThrow(
       /workflow\.md/,
     );
   });
@@ -152,22 +163,29 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       ),
     );
 
-    await expect(resolveWorkflowTemplate("escape")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("escape", { source })).rejects.toThrow(
       /marketplace root/,
     );
   });
 });
 
 describe("listWorkflowTemplates", () => {
-  it("always includes the bundled native entry first", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("", { status: 500 })),
-    );
+  it("lists only bundled native without network access when no source is configured", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const { templates, errorMessage } = await listWorkflowTemplates();
-    expect(errorMessage).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(errorMessage).toBeUndefined();
+    expect(templates.map((template) => template.id)).toEqual([NATIVE_WORKFLOW_ID]);
     expect(templates[0].id).toBe(NATIVE_WORKFLOW_ID);
     expect(templates[0].source).toBe("bundled");
+  });
+
+  it("keeps native available and reports an explicitly configured source failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    const { templates, errorMessage } = await listWorkflowTemplates({ source });
+    expect(templates.map((template) => template.id)).toEqual([NATIVE_WORKFLOW_ID]);
+    expect(errorMessage).toContain("HTTP 500");
   });
 
   it("includes workflow entries from the marketplace index", async () => {
@@ -201,7 +219,7 @@ describe("listWorkflowTemplates", () => {
       ),
     );
 
-    const { templates } = await listWorkflowTemplates();
+    const { templates } = await listWorkflowTemplates({ source });
     const ids = templates.map((t) => t.id);
     expect(ids).toContain(NATIVE_WORKFLOW_ID);
     expect(ids).toContain("tdd");

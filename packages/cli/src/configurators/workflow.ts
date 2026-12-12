@@ -39,6 +39,7 @@ import {
 
 import { writeFile, ensureDir } from "../utils/file-writer.js";
 import { replacePythonCommandLiterals } from "./shared.js";
+import { preserveProjectIdentity } from "./agent-memory.js";
 import {
   sanitizePkgName,
   type ProjectType,
@@ -134,6 +135,11 @@ export async function createWorkflowStructure(
 
   // Create base .trellis directory
   ensureDir(path.join(cwd, DIR_NAMES.WORKFLOW));
+  const identity = new Map<string, string>();
+  preserveProjectIdentity(cwd, identity);
+  for (const [filePath, content] of identity) {
+    await writeFile(path.join(cwd, filePath), content);
+  }
 
   // Copy scripts/ directory from templates
   await copyTrellisDir("scripts", path.join(cwd, PATHS.SCRIPTS), {

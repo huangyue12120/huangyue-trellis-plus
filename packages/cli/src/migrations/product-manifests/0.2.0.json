@@ -1,0 +1,10 @@
+{
+  "distribution": "@huangyue12120/huangyue-trellis-plus",
+  "version": "0.2.0",
+  "description": "Initial Trellis-derived product distribution",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "Establish the product migration namespace, integrated task-memory installation, and corresponding-source release gates.",
+  "migrations": [],
+  "notes": "This is the first product migration baseline. AgentMemory npm prototypes before 0.2.0 and upstream Trellis version numbers belong to separate installation histories. Initialize the product explicitly; this manifest does not authorize automatic cross-distribution migration."
+}

@@ -9,9 +9,15 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - 'package.json'
-      - 'marketplace'
+      - 'scripts/**'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'SOURCE.md'
+      - '.gitmodules'
+      - 'docs-site'
       - '**/*.py'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/publish.yml'
   pull_request:
     branches: [main]
     paths:
@@ -20,9 +26,15 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - 'package.json'
-      - 'marketplace'
+      - 'scripts/**'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'SOURCE.md'
+      - '.gitmodules'
+      - 'docs-site'
       - '**/*.py'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/publish.yml'
 
 jobs:
   build:
@@ -60,7 +72,7 @@ jobs:
         run: pnpm typecheck
 
       - name: Typecheck Python
-        run: pnpm --filter @mindfoldhq/trellis lint:py
+        run: pnpm --filter ./packages/cli lint:py
 
       - name: Lint (core + cli)
         run: pnpm lint
@@ -72,6 +84,9 @@ jobs:
 
       - name: Test (core + cli)
         run: pnpm test
+
+      - name: Test release identity and artifact gates
+        run: node --test scripts/release-artifacts.test.mjs
 
       - name: Verify build output
         run: |

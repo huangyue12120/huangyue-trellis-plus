@@ -70,6 +70,25 @@ function readConfiguredFile(root: string, relativePath: string): string {
   return fs.readFileSync(path.join(root, ...relativePath.split("/")), "utf-8");
 }
 
+function expectConfiguredTemplate(root: string, relativePath: string, expected: string): void {
+  const content = readConfiguredFile(root, relativePath);
+  if (relativePath !== ".codex/agent-memory.json") {
+    expect(content).toBe(expected);
+    return;
+  }
+  const configured = JSON.parse(content) as Record<string, unknown>;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  expect(configured.project_id).toMatch(uuid);
+  expect(configured.worktree_id).toMatch(uuid);
+  expect(configured.project_id).not.toBe(configured.worktree_id);
+  expect({ ...configured, project_id: "", worktree_id: "" }).toEqual(JSON.parse(expected));
+}
+
+function isConfigureOnlyPath(platform: string, relativePath: string): boolean {
+  return CONFIGURE_ONLY_PATHS.has(relativePath) ||
+    (platform === "codex" && relativePath === ".gitignore");
+}
+
 // =============================================================================
 // configure ⟷ collectTemplates parity oracle
 //
@@ -286,9 +305,7 @@ describe("configurePlatform", () => {
             fs.existsSync(targetPath),
             `${id} should write ${relativePath}`,
           ).toBe(true);
-          expect(readConfiguredFile(platformDir, relativePath)).toBe(
-            expectedContent,
-          );
+          expectConfiguredTemplate(platformDir, relativePath, expectedContent);
         }
       } finally {
         fs.rmSync(platformDir, { recursive: true, force: true });
@@ -313,12 +330,17 @@ describe("configurePlatform", () => {
 
         const undescribed = walkFiles(platformDir).filter(
           (relPath) =>
-            !templates.has(relPath) && !CONFIGURE_ONLY_PATHS.has(relPath),
+            !templates.has(relPath) && !isConfigureOnlyPath(id, relPath),
         );
         expect(
           undescribed,
           `${id} wrote files that collectTemplates does not describe`,
         ).toEqual([]);
+        if (id === "codex") {
+          expect(readConfiguredFile(platformDir, ".gitignore")).toBe(
+            "/.agent-memory/\n/.codex/agent-memory.json\n",
+          );
+        }
 
         expect(
           walkEmptyDirs(platformDir),
@@ -359,7 +381,7 @@ describe("configurePlatform", () => {
           expect(
             onDisk.filter(
               (relPath) =>
-                !templates.has(relPath) && !CONFIGURE_ONLY_PATHS.has(relPath),
+                !templates.has(relPath) && !isConfigureOnlyPath(id, relPath),
             ),
             `${id} wrote undescribed files under Windows rendering`,
           ).toEqual([]);
@@ -369,10 +391,7 @@ describe("configurePlatform", () => {
               onDisk.includes(relativePath),
               `${id} should write ${relativePath}`,
             ).toBe(true);
-            expect(
-              readConfiguredFile(platformDir, relativePath),
-              `${id}: ${relativePath} differs under Windows rendering`,
-            ).toBe(expectedContent);
+            expectConfiguredTemplate(platformDir, relativePath, expectedContent);
           }
         } finally {
           fs.rmSync(platformDir, { recursive: true, force: true });

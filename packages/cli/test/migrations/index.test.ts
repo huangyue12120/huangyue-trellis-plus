@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
+import { createMigrationRegistry } from "../../src/migrations/index.js";
+import { compareVersions } from "../../src/utils/compare-versions.js";
+
+const {
   clearManifestCache,
   getAllMigrations,
   getAllMigrationVersions,
@@ -7,8 +10,8 @@ import {
   getMigrationsForVersion,
   getMigrationSummary,
   hasPendingMigrations,
-} from "../../src/migrations/index.js";
-import { compareVersions } from "../../src/utils/compare-versions.js";
+} = createMigrationRegistry("upstream");
+const productRegistry = createMigrationRegistry("product");
 
 // Clear manifest cache before each test to ensure clean state
 afterEach(() => {
@@ -48,6 +51,14 @@ describe("getAllMigrationVersions", () => {
   });
 });
 
+describe("migration namespaces", () => {
+  it("keeps the product release history separate from upstream Trellis", () => {
+    expect(productRegistry.getAllMigrationVersions()).toEqual(["0.2.0"]);
+    expect(productRegistry.getAllMigrations()).toEqual([]);
+    expect(getAllMigrationVersions()).toContain("0.6.17");
+  });
+});
+
 // =============================================================================
 // getAllMigrations — all migration items from all manifests
 // =============================================================================
@@ -61,7 +72,9 @@ describe("getAllMigrations", () => {
   it("each migration has required type and from fields", () => {
     const migrations = getAllMigrations();
     for (const m of migrations) {
-      expect(["rename", "rename-dir", "delete", "safe-file-delete"]).toContain(m.type);
+      expect(["rename", "rename-dir", "delete", "safe-file-delete"]).toContain(
+        m.type,
+      );
       expect(typeof m.from).toBe("string");
       expect(m.from.length).toBeGreaterThan(0);
     }
@@ -85,7 +98,10 @@ describe("getAllMigrations", () => {
 
 describe("getMigrationsForVersion", () => {
   it("returns empty array when from === to", () => {
-    const migrations = getMigrationsForVersion("0.3.0-beta.16", "0.3.0-beta.16");
+    const migrations = getMigrationsForVersion(
+      "0.3.0-beta.16",
+      "0.3.0-beta.16",
+    );
     expect(migrations).toEqual([]);
   });
 

@@ -1,0 +1,27 @@
+huangyue trellis plus
+
+This distribution is derived from Trellis by Mindfold and its contributors.
+Upstream: https://github.com/mindfold-ai/Trellis
+Upstream baseline: f089cb3286071199e84118dee86b6d76aab032f1 (Trellis 0.6.17).
+The upstream license text is preserved in LICENSE.
+
+The derivative distribution is licensed under AGPL-3.0-only.
+Existing upstream authorship, copyright, and third-party notices remain
+applicable. This fork is maintained independently and is not an official
+Mindfold npm release.
+
+Significant fork modifications — 2026-12-12:
+The fork introduces product npm identities and a separate migration release
+line starting at 0.2.0, integrates task-memory installation with Trellis,
+and adds verified corresponding-source, offline build-input, and immutable
+tarball publication gates. Upstream version manifests remain historical
+inputs and do not describe this product's published versions.
+
+The @mindfoldhq/trellis-core import key in the CLI is a compatibility alias.
+It resolves to this distribution's @huangyue12120/huangyue-trellis-plus-core
+package at the exact same version. No upstream npm package is published by
+this repository.
+
+See SOURCE.md for version-matched complete corresponding source and build
+inputs. Bundled or separately downloaded dependencies retain their own
+licenses. Submodule source archives preserve the original license files.

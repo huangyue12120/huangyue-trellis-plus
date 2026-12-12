@@ -19,7 +19,6 @@ import path from "node:path";
 import { workflowMdTemplate } from "../templates/trellis/index.js";
 import {
   TIMEOUTS,
-  TEMPLATE_INDEX_URL,
   RegistryBackendError,
   parseRegistrySource,
   probeRegistryIndex,
@@ -72,7 +71,7 @@ export interface WorkflowTemplateListing {
 export interface WorkflowResolveOptions {
   /**
    * Optional marketplace source (giget-style or HTTPS URL).
-   * Omitted = use the default marketplace via TEMPLATE_INDEX_URL.
+   * Omitted = bundled native workflow only, without network access.
    */
   source?: string;
 }
@@ -146,8 +145,8 @@ async function fetchWorkflowEntries(
 }
 
 /**
- * List available workflow templates from the default marketplace (or a
- * user-supplied source). The bundled native entry is always included first.
+ * List available workflow templates from an explicitly supplied source.
+ * The bundled native entry is always included first.
  *
  * Returns metadata only — no content is fetched. Use `resolveWorkflowTemplate`
  * to fetch the actual workflow.md bytes for a chosen id.
@@ -163,12 +162,9 @@ export async function listWorkflowTemplates(
 }> {
   const result: WorkflowTemplateListing[] = [nativeListingEntry()];
 
-  let registry: RegistrySource | undefined;
-  let indexUrl = TEMPLATE_INDEX_URL;
-  if (options.source) {
-    registry = parseSourceOrThrow(options.source);
-    indexUrl = `${registry.rawBaseUrl}/index.json`;
-  }
+  if (!options.source) return { templates: result };
+  const registry = parseSourceOrThrow(options.source);
+  const indexUrl = `${registry.rawBaseUrl}/index.json`;
 
   const fetched = await fetchWorkflowEntries(registry, indexUrl);
   if (fetched.errorMessage) {
@@ -208,12 +204,13 @@ export async function resolveWorkflowTemplate(
     return nativeResolvedEntry();
   }
 
-  let registry: RegistrySource | undefined;
-  let indexUrl = TEMPLATE_INDEX_URL;
-  if (options.source) {
-    registry = parseSourceOrThrow(options.source);
-    indexUrl = `${registry.rawBaseUrl}/index.json`;
+  if (!options.source) {
+    throw new WorkflowResolveError(
+      `Workflow template "${id}" requires an explicit source. Use --workflow-source <source> with init or --marketplace <source> with workflow.`,
+    );
   }
+  const registry = parseSourceOrThrow(options.source);
+  const indexUrl = `${registry.rawBaseUrl}/index.json`;
 
   const fetched = await fetchWorkflowEntries(registry, indexUrl);
   if (fetched.errorMessage) {
@@ -259,18 +256,15 @@ export async function resolveWorkflowTemplate(
 
 async function fetchWorkflowFile(
   relativePath: string,
-  registry: RegistrySource | undefined,
+  registry: RegistrySource,
   backend: RegistryBackend | undefined,
 ): Promise<string> {
   validateWorkflowPath(relativePath);
-  const useGit = registry?.preferGit ?? backend === "git";
-  if (registry && useGit) {
+  const useGit = registry.preferGit || backend === "git";
+  if (useGit) {
     return fetchWorkflowFileGit(registry, relativePath);
   }
-  const rawBase = registry
-    ? registry.rawBaseUrl
-    : TEMPLATE_INDEX_URL.replace(/\/index\.json$/, "");
-  return fetchWorkflowFileHttp(rawBase, relativePath);
+  return fetchWorkflowFileHttp(registry.rawBaseUrl, relativePath);
 }
 
 async function fetchWorkflowFileHttp(

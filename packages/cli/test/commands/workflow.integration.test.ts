@@ -42,6 +42,8 @@ import { replacePythonCommandLiterals } from "../../src/configurators/shared.js"
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
 
+const marketplace = "gh:example/workflows";
+
 /** TDD content stub returned by the marketplace fetch mock. */
 const TDD_CONTENT = [
   "# TDD Workflow",
@@ -102,6 +104,7 @@ describe("trellis workflow integration", () => {
   it("init --workflow native keeps workflow.md hash-tracked", async () => {
     stubMarketplaceFetch();
     await init({ yes: true });
+    expect(fetch).not.toHaveBeenCalled();
 
     const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
     expect(fs.existsSync(wfPath)).toBe(true);
@@ -114,7 +117,7 @@ describe("trellis workflow integration", () => {
 
   it("init --workflow tdd writes marketplace content and removes the hash entry", async () => {
     stubMarketplaceFetch();
-    await init({ yes: true, workflow: "tdd" } as Record<string, unknown>);
+    await init({ yes: true, workflow: "tdd", workflowSource: marketplace });
 
     const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
     const written = fs.readFileSync(wfPath, "utf-8");
@@ -168,13 +171,49 @@ describe("trellis workflow integration", () => {
     stubMarketplaceFetch();
 
     await expect(
-      init({ yes: true, workflow: "missing-id" } as Record<string, unknown>),
+      init({ yes: true, workflow: "missing-id", workflowSource: marketplace }),
     ).rejects.toThrow(/workflow template/i);
+  });
+
+  it("init rejects a non-native workflow without a source before fetching or writing", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(init({ yes: true, workflow: "tdd" })).rejects.toThrow(
+      /--workflow-source/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fs.readdirSync(tmpDir)).toEqual([]);
+  });
+
+  it("workflow --list is offline and lists only the bundled native workflow by default", async () => {
+    stubMarketplaceFetch();
+    await init({ yes: true });
+    vi.mocked(console.log).mockClear();
+    await runWorkflowCommand({ list: true });
+    const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(output).toContain("native");
+    expect(output).not.toContain("tdd");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("workflow rejects a non-native selection without a source and preserves the project", async () => {
+    stubMarketplaceFetch();
+    await init({ yes: true });
+    const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
+    const before = fs.readFileSync(wfPath, "utf-8");
+    const hashesBefore = loadHashes(tmpDir);
+    await expect(runWorkflowCommand({ template: "tdd" })).rejects.toThrow(
+      /--marketplace/,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fs.readFileSync(wfPath, "utf-8")).toBe(before);
+    expect(loadHashes(tmpDir)).toEqual(hashesBefore);
+    expect(fs.existsSync(`${wfPath}.new`)).toBe(false);
   });
 
   it("trellis workflow --template native refreshes hash after switching from tdd", async () => {
     stubMarketplaceFetch();
-    await init({ yes: true, workflow: "tdd" } as Record<string, unknown>);
+    await init({ yes: true, workflow: "tdd", workflowSource: marketplace });
     expect(
       loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE],
     ).toBeUndefined();
@@ -197,7 +236,7 @@ describe("trellis workflow integration", () => {
     await init({ yes: true });
     expect(loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE]).toBeTruthy();
 
-    await runWorkflowCommand({ template: "tdd" });
+    await runWorkflowCommand({ template: "tdd", marketplace });
 
     const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
     expect(fs.readFileSync(wfPath, "utf-8")).toBe(
@@ -221,7 +260,7 @@ describe("trellis workflow integration", () => {
     });
 
     try {
-      await expect(runWorkflowCommand({ template: "tdd" })).rejects.toThrow(
+      await expect(runWorkflowCommand({ template: "tdd", marketplace })).rejects.toThrow(
         WorkflowCommandError,
       );
 
@@ -249,7 +288,7 @@ describe("trellis workflow integration", () => {
     });
 
     try {
-      await expect(runWorkflowCommand({ template: "tdd" })).rejects.toThrow(
+      await expect(runWorkflowCommand({ template: "tdd", marketplace })).rejects.toThrow(
         WorkflowCommandError,
       );
       expect(fs.readFileSync(wfPath, "utf-8")).toBe("# My custom edits");
@@ -269,7 +308,7 @@ describe("trellis workflow integration", () => {
     const originalContent = fs.readFileSync(wfPath, "utf-8");
     const originalHash = loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE];
 
-    await runWorkflowCommand({ template: "tdd", createNew: true });
+    await runWorkflowCommand({ template: "tdd", marketplace, createNew: true });
 
     const newPath = `${wfPath}.new`;
     expect(fs.existsSync(newPath)).toBe(true);
@@ -284,7 +323,7 @@ describe("trellis workflow integration", () => {
   it("trellis update after switching to tdd does not silently restore native workflow", async () => {
     stubMarketplaceFetch();
     await init({ yes: true });
-    await runWorkflowCommand({ template: "tdd" });
+    await runWorkflowCommand({ template: "tdd", marketplace });
 
     const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
     const beforeUpdate = fs.readFileSync(wfPath, "utf-8");

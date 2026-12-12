@@ -18,7 +18,7 @@ importers:
   packages/cli:
     dependencies:
       '@mindfoldhq/trellis-core':
-        specifier: workspace:*
+        specifier: workspace:@huangyue12120/huangyue-trellis-plus-core@*
         version: link:../core
       chalk:
         specifier: ^5.3.0

@@ -19,7 +19,7 @@
  *   └── gitattributes.txt     # project-root .gitattributes content
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -122,6 +122,16 @@ export function getAllScripts(): Map<string, string> {
   scripts.set("task.py", taskScript);
   scripts.set("get_context.py", getContextScript);
   scripts.set("add_session.py", addSessionScript);
+  for (const name of readdirSync(
+    join(__dirname, "scripts/agent_memory"),
+  ).sort()) {
+    if (name.endsWith(".py")) {
+      scripts.set(
+        `agent_memory/${name}`,
+        readTemplate(`scripts/agent_memory/${name}`),
+      );
+    }
+  }
 
   return scripts;
 }

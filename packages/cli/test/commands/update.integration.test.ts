@@ -56,7 +56,7 @@ import {
   classifyMigrations,
   executeMigrations,
 } from "../../src/commands/update.js";
-import { VERSION } from "../../src/constants/version.js";
+import { createMigrationRegistry } from "../../src/migrations/index.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../../src/constants/paths.js";
 import { computeHash } from "../../src/utils/template-hash.js";
 import { workflowMdTemplate } from "../../src/templates/trellis/index.js";
@@ -75,6 +75,15 @@ import {
   collectSkillTemplates,
 } from "../../src/configurators/shared.js";
 import { AI_TOOLS } from "../../src/types/ai-tools.js";
+
+// Inherited upstream update behavior is exercised through explicit injected
+// dependencies. This keeps the product build's version/module state intact
+// when Vitest runs the whole suite.
+const UPSTREAM_VERSION = "0.6.17";
+const UPSTREAM_UPDATE = {
+  version: UPSTREAM_VERSION,
+  migrationRegistry: createMigrationRegistry("upstream"),
+} as const;
 
 // A managed template file that update always handles (Python script)
 const MANAGED_FILE = `${PATHS.SCRIPTS}/get_context.py`;
@@ -122,6 +131,9 @@ describe("update() integration", () => {
   /** Initialize a fresh project in tmpDir */
   async function setupProject(): Promise<void> {
     await init({ yes: true, force: true });
+    // This suite replays inherited upstream update behavior, so the fixture
+    // starts on the injected upstream version rather than the product's.
+    fs.writeFileSync(versionFilePath(), UPSTREAM_VERSION);
   }
 
   function projectFile(relativePath: string): string {
@@ -188,7 +200,7 @@ describe("update() integration", () => {
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve({ version: VERSION }),
+        json: () => Promise.resolve({ version: UPSTREAM_VERSION }),
       }),
     );
   });
@@ -217,7 +229,7 @@ describe("update() integration", () => {
     };
     walk(tmpDir);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     // Full snapshot after update
     const snapshotAfter = new Map<string, string>();
@@ -263,7 +275,7 @@ describe("update() integration", () => {
     await init({ yes: true, force: true, opencode: true });
     expect(fs.existsSync(projectFile(startPath))).toBe(true);
 
-    await update({ dryRun: true });
+    await update({ dryRun: true }, UPSTREAM_UPDATE);
 
     const output = vi.mocked(console.log).mock.calls.flat().join("\n");
     expect(output).not.toContain(`${startPath} (modified, skipped)`);
@@ -292,7 +304,7 @@ describe("update() integration", () => {
       fs.existsSync(projectFile(".agents/skills/trellis-continue/SKILL.md")),
     ).toBe(false);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     const logOutput = vi.mocked(console.log).mock.calls.flat().join("\n");
     expect(logOutput).not.toContain("Legacy Codex detected");
@@ -324,7 +336,7 @@ describe("update() integration", () => {
     delete process.env.TRELLIS_QUIET;
 
     try {
-      await update({});
+      await update({}, UPSTREAM_UPDATE);
     } finally {
       process.stderr.write = originalWrite;
       if (originalVitest === undefined) delete process.env.VITEST;
@@ -356,7 +368,7 @@ describe("update() integration", () => {
     delete process.env.TRELLIS_QUIET;
 
     try {
-      await update({ force: true });
+      await update({ force: true }, UPSTREAM_UPDATE);
     } finally {
       process.stderr.write = originalWrite;
       if (originalVitest === undefined) delete process.env.VITEST;
@@ -459,16 +471,21 @@ describe("update() integration", () => {
     expect(classified.conflict).toHaveLength(0);
     expect(classified.auto).toHaveLength(1);
 
-    await executeMigrations(classified, tmpDir, { force: true, skipAll: false }, currentTemplates);
+    await executeMigrations(
+      classified,
+      tmpDir,
+      { force: true, skipAll: false },
+      currentTemplates,
+    );
 
     // No duplicate/leftover `.pi/skills/` directory should survive.
     expect(fs.existsSync(projectFile(".pi/skills"))).toBe(false);
 
     // `.agents/skills/` must end up with the correct, current, neutral
     // content — not the stale Pi-flavored bytes from the deleted legacy dir.
-    expect(
-      readProjectFile(".agents/skills/trellis-update-spec/SKILL.md"),
-    ).toBe(neutralContent);
+    expect(readProjectFile(".agents/skills/trellis-update-spec/SKILL.md")).toBe(
+      neutralContent,
+    );
   });
 
   it("#2 dry run makes no file changes even when changes exist", async () => {
@@ -488,7 +505,7 @@ describe("update() integration", () => {
     writeHashesV2(hashFile, hashes);
     fs.unlinkSync(target);
 
-    await update({ dryRun: true });
+    await update({ dryRun: true }, UPSTREAM_UPDATE);
 
     // File should still be missing (dry run didn't recreate it)
     expect(fs.existsSync(target)).toBe(false);
@@ -507,7 +524,7 @@ describe("update() integration", () => {
     fs.unlinkSync(target);
     expect(fs.existsSync(target)).toBe(false);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should NOT be re-created (user deleted it, hash still exists)
     expect(fs.existsSync(target)).toBe(false);
@@ -533,7 +550,7 @@ describe("update() integration", () => {
     hashes[targetRelative] = computeHash(oldContent);
     writeHashesV2(hashFile, hashes);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should be auto-updated back to current template
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(templateContent);
@@ -562,7 +579,7 @@ describe("update() integration", () => {
     ) as Record<string, string>;
     writeHashesV2(hashFile, hashes);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(expectedContent);
     expect(readHashesV2(hashFile)[targetRelative]).toBe(
@@ -593,7 +610,7 @@ describe("update() integration", () => {
     ) as Record<string, string>;
     writeHashesV2(hashFile, hashes);
 
-    await update({ skipAll: true });
+    await update({ skipAll: true }, UPSTREAM_UPDATE);
 
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(modifiedOldContent);
   });
@@ -611,7 +628,7 @@ describe("update() integration", () => {
     const userContent = "# Project notes\n\nThings the team agreed on.\n";
     fs.writeFileSync(targetFull, userContent);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     const result = fs.readFileSync(targetFull, "utf-8");
     expect(result).toContain("# Project notes");
@@ -640,7 +657,7 @@ describe("update() integration", () => {
     ) as Record<string, string>;
     writeHashesV2(hashFile, hashes);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     const result = readProjectFile(COPILOT_INSTRUCTIONS_PATH);
     expect(result).toContain("# Repo Copilot Instructions");
@@ -671,7 +688,7 @@ describe("update() integration", () => {
     hashes[COPILOT_INSTRUCTIONS_PATH] = computeHash(existingContent);
     writeHashesV2(hashFile, hashes);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     const result = readProjectFile(COPILOT_INSTRUCTIONS_PATH);
     expect(result).toContain("# Repo Copilot Instructions");
@@ -695,7 +712,7 @@ describe("update() integration", () => {
     // User modifies file (hash won't match)
     fs.writeFileSync(targetFull, "user customized content");
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(templateContent);
   });
@@ -707,7 +724,7 @@ describe("update() integration", () => {
     fs.writeFileSync(targetFull, "user customized content");
     vi.mocked(inquirer.prompt).mockClear();
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
   });
@@ -718,7 +735,7 @@ describe("update() integration", () => {
     const targetFull = path.join(tmpDir, MANAGED_FILE);
     fs.writeFileSync(targetFull, "user customized content");
 
-    await update({ skipAll: true });
+    await update({ skipAll: true }, UPSTREAM_UPDATE);
 
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(
       "user customized content",
@@ -732,7 +749,7 @@ describe("update() integration", () => {
     const templateContent = fs.readFileSync(targetFull, "utf-8");
     fs.writeFileSync(targetFull, "user customized content");
 
-    await update({ createNew: true });
+    await update({ createNew: true }, UPSTREAM_UPDATE);
 
     // Original preserved
     expect(fs.readFileSync(targetFull, "utf-8")).toBe(
@@ -751,10 +768,10 @@ describe("update() integration", () => {
     const versionPath = path.join(tmpDir, DIR_NAMES.WORKFLOW, ".version");
     fs.writeFileSync(versionPath, "0.0.1");
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // Version is updated even when no file changes are needed
-    expect(fs.readFileSync(versionPath, "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionPath, "utf-8")).toBe(UPSTREAM_VERSION);
   });
 
   it("#9 creates backup directory before applying changes", async () => {
@@ -774,7 +791,7 @@ describe("update() integration", () => {
     hashes[MANAGED_FILE] = computeHash(oldContent);
     writeHashesV2(hashFile, hashes);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     const entries = fs.readdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW));
     const backupDirs = entries.filter((e) => e.startsWith(".backup-"));
@@ -788,7 +805,7 @@ describe("update() integration", () => {
     const versionPath = path.join(tmpDir, DIR_NAMES.WORKFLOW, ".version");
     fs.writeFileSync(versionPath, "99.99.99");
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     // Version should NOT be changed
     expect(fs.readFileSync(versionPath, "utf-8")).toBe("99.99.99");
@@ -814,12 +831,12 @@ describe("update() integration", () => {
     writeHashesV2(hashFile, hashes);
     fs.unlinkSync(target);
 
-    await update({ allowDowngrade: true, force: true });
+    await update({ allowDowngrade: true, force: true }, UPSTREAM_UPDATE);
 
     // File recreated (truly new — no stored hash)
     expect(fs.existsSync(target)).toBe(true);
     // Version updated to current
-    expect(fs.readFileSync(versionPath, "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionPath, "utf-8")).toBe(UPSTREAM_VERSION);
   });
 
   it("#12 prerelease→stable upgrade with no file changes still updates .version", async () => {
@@ -829,10 +846,10 @@ describe("update() integration", () => {
     const versionPath = versionFilePath();
     fs.writeFileSync(versionPath, "0.3.0-rc.6");
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     // .version must be updated to the current CLI version
-    expect(fs.readFileSync(versionPath, "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionPath, "utf-8")).toBe(UPSTREAM_VERSION);
   });
 
   it("#12b versioned upgrade scenario applies auto-updates, additive config sections, and modified-file skips", async () => {
@@ -868,9 +885,9 @@ describe("update() integration", () => {
       },
     });
 
-    await update({ skipAll: true });
+    await update({ skipAll: true }, UPSTREAM_UPDATE);
 
-    expect(fs.readFileSync(versionFilePath(), "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionFilePath(), "utf-8")).toBe(UPSTREAM_VERSION);
 
     // Hash-tracked pristine templates from the older install are whole-file
     // auto-updated to the current packaged template.
@@ -915,7 +932,7 @@ describe("update() integration", () => {
     const customContent = "# My Custom Guides\n\nEdited by user.\n";
     fs.writeFileSync(guidesIndex, customContent);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // User's customized content must be preserved (update should not touch spec/)
     expect(fs.readFileSync(guidesIndex, "utf-8")).toBe(customContent);
@@ -929,7 +946,7 @@ describe("update() integration", () => {
     fs.rmSync(specDir, { recursive: true, force: true });
     expect(fs.existsSync(specDir)).toBe(false);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // spec/ directory should NOT be recreated by update
     expect(fs.existsSync(specDir)).toBe(false);
@@ -956,14 +973,14 @@ describe("update() integration", () => {
         if (url.includes("registry.npmjs.org")) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({ version: VERSION }),
+            json: () => Promise.resolve({ version: UPSTREAM_VERSION }),
           });
         }
         return Promise.resolve({ status: 404, ok: false });
       }),
     );
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(readProjectFile(specFile)).toBe("# remote spec v2\n");
     expect(readHashesV2(hashFilePath())[specFile]).toBe(
@@ -995,14 +1012,14 @@ describe("update() integration", () => {
         if (url.includes("registry.npmjs.org")) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({ version: VERSION }),
+            json: () => Promise.resolve({ version: UPSTREAM_VERSION }),
           });
         }
         return Promise.resolve({ status: 404, ok: false });
       }),
     );
 
-    await update({ skipAll: true });
+    await update({ skipAll: true }, UPSTREAM_UPDATE);
 
     expect(readProjectFile(specFile)).toBe("# local edits\n");
     expect(readHashesV2(hashFilePath())[specFile]).toBe(
@@ -1042,7 +1059,7 @@ describe("update() integration", () => {
         if (url.includes("registry.npmjs.org")) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({ version: VERSION }),
+            json: () => Promise.resolve({ version: UPSTREAM_VERSION }),
           });
         }
         return Promise.resolve({
@@ -1052,7 +1069,7 @@ describe("update() integration", () => {
       }),
     );
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(readProjectFile(specFile)).toBe("# golang spec v2\n");
     expect(readHashesV2(hashFilePath())[specFile]).toBe(
@@ -1080,7 +1097,7 @@ describe("update() integration", () => {
     fs.unlinkSync(targetPath);
 
     // Run update
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File SHOULD be created (no hash = truly new)
     expect(fs.existsSync(targetPath)).toBe(true);
@@ -1092,7 +1109,7 @@ describe("update() integration", () => {
     const gitattributesPath = path.join(tmpDir, ".gitattributes");
     fs.rmSync(gitattributesPath, { force: true });
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     const content = fs.readFileSync(gitattributesPath, "utf-8");
     expect(content).toContain(".trellis/workspace/*/journal-*.md merge=union");
@@ -1106,7 +1123,7 @@ describe("update() integration", () => {
       "# my own rules\n*.png binary\n.trellis/workspace/*/journal-*.md merge=union\n";
     fs.writeFileSync(gitattributesPath, userContent);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(fs.readFileSync(gitattributesPath, "utf-8")).toBe(userContent);
   });
@@ -1129,7 +1146,7 @@ describe("update() integration", () => {
     fs.writeFileSync(targetPath, "# modified by user\n");
 
     // Run update
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should NOT be overwritten (it's in skip list)
     expect(fs.readFileSync(targetPath, "utf-8")).toBe("# modified by user\n");
@@ -1153,7 +1170,7 @@ describe("update() integration", () => {
     fs.writeFileSync(targetPath, "# user modified paths.py\n");
 
     // Run update
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should NOT be overwritten (its directory is in skip list)
     expect(fs.readFileSync(targetPath, "utf-8")).toBe(
@@ -1173,7 +1190,7 @@ describe("update() integration", () => {
       "# My customized before-backend-dev command\nUser edited this.\n";
     fs.writeFileSync(deprecatedFile, userContent);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should be preserved (hash doesn't match allowed_hashes)
     expect(fs.existsSync(deprecatedFile)).toBe(true);
@@ -1190,10 +1207,10 @@ describe("update() integration", () => {
     fs.writeFileSync(versionPath, "0.3.7");
 
     // This should complete without errors even though deprecated files don't exist
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // Version updated successfully
-    expect(fs.readFileSync(versionPath, "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionPath, "utf-8")).toBe(UPSTREAM_VERSION);
   });
 
   // Original template content for check-backend.md (deleted in 0.4.0-beta.1).
@@ -1238,7 +1255,7 @@ describe("update() integration", () => {
       configContent + `\nupdate:\n  skip:\n    - .claude/commands/trellis/\n`,
     );
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should be preserved (directory is in update.skip, overriding safe-file-delete)
     expect(fs.existsSync(deprecatedFile)).toBe(true);
@@ -1261,7 +1278,7 @@ describe("update() integration", () => {
     const deprecatedFile = path.join(deprecatedDir, "check-backend.md");
     fs.writeFileSync(deprecatedFile, ORIGINAL_CHECK_BACKEND_CONTENT);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // File should be DELETED (hash matched allowed_hashes, no update.skip protection)
     expect(fs.existsSync(deprecatedFile)).toBe(false);
@@ -1291,7 +1308,7 @@ describe("update() integration", () => {
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
     fs.writeFileSync(statusLinePath, "# existing local statusline\n");
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(fs.existsSync(statusLinePath)).toBe(true);
     const updatedSettings = JSON.parse(
@@ -1312,7 +1329,7 @@ describe("update() integration", () => {
     );
     expect(fs.existsSync(statusLinePath)).toBe(false);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     // statusline.py must NOT enter the template walk as a `newFiles` install
     expect(fs.existsSync(statusLinePath)).toBe(false);
@@ -1340,7 +1357,7 @@ describe("update() integration", () => {
       (JSON.parse(settingsBefore) as Record<string, unknown>).statusLine,
     ).toBeDefined();
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     expect(fs.existsSync(statusLinePath)).toBe(true);
     expect(fs.readFileSync(statusLinePath, "utf-8")).toBe(hookContentBefore);
@@ -1384,7 +1401,7 @@ describe("update() integration", () => {
       .spyOn(process, "exit")
       .mockImplementation(() => undefined as never);
 
-    await update({});
+    await update({}, UPSTREAM_UPDATE);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
@@ -1397,7 +1414,7 @@ describe("update() integration", () => {
       .spyOn(process, "exit")
       .mockImplementation(() => undefined as never);
 
-    await update({ dryRun: true });
+    await update({ dryRun: true }, UPSTREAM_UPDATE);
 
     // Gate must not fire for preview mode (users need to inspect before migrating)
     expect(exitSpy).not.toHaveBeenCalled();
@@ -1411,13 +1428,13 @@ describe("update() integration", () => {
       .spyOn(process, "exit")
       .mockImplementation(() => undefined as never);
 
-    await update({ migrate: true, force: true });
+    await update({ migrate: true, force: true }, UPSTREAM_UPDATE);
 
     // Gate passes when --migrate is present; update proceeds to completion
     expect(exitSpy).not.toHaveBeenCalled();
     // Version must advance to current CLI after the migrate run
     const versionPath = path.join(tmpDir, DIR_NAMES.WORKFLOW, ".version");
-    expect(fs.readFileSync(versionPath, "utf-8")).toBe(VERSION);
+    expect(fs.readFileSync(versionPath, "utf-8")).toBe(UPSTREAM_VERSION);
   });
 
   // The [b] Backup-rename path in the confirm prompt promises "keeps a .backup
@@ -1458,7 +1475,7 @@ describe("update() integration", () => {
 
     await installChoiceMock("backup-rename");
 
-    await update({ migrate: true });
+    await update({ migrate: true }, UPSTREAM_UPDATE);
 
     // After migration:
     //   - new-path exists (rename completed)
@@ -1487,7 +1504,7 @@ describe("update() integration", () => {
 
     await installChoiceMock("rename");
 
-    await update({ migrate: true });
+    await update({ migrate: true }, UPSTREAM_UPDATE);
 
     const newPath = path.join(
       tmpDir,
@@ -1516,7 +1533,7 @@ describe("update() integration", () => {
     const targetFull = path.join(tmpDir, MANAGED_FILE);
     fs.writeFileSync(targetFull, "user customized content");
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     const entries = fs.readdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW));
     const backupDirs = entries.filter((e) => e.startsWith(".backup-"));
@@ -1563,7 +1580,7 @@ describe("update() integration", () => {
     hashes[PATHS.WORKFLOW_GUIDE_FILE] = computeHash(staleWorkflow);
     writeHashesV2(hashFile, hashes);
 
-    await update({ force: true });
+    await update({ force: true }, UPSTREAM_UPDATE);
 
     const updated = fs.readFileSync(workflowPath, "utf-8");
     expect(updated).toBe(replacePythonCommandLiterals(workflowMdTemplate));
@@ -1635,7 +1652,7 @@ describe("update() integration", () => {
       writeHashesV2(hashFilePath(), hashes);
       expect(mismatchedEntries()).toContain(victim);
 
-      await update({ yes: true });
+      await update({ yes: true }, UPSTREAM_UPDATE);
 
       // One run is enough. Before this fix the file was classified `unchanged`
       // on every run and skipped, so the entry could never be repaired.
@@ -1654,7 +1671,7 @@ describe("update() integration", () => {
       );
       expect(readHashesV2(hashFilePath())[MANAGED_FILE]).toBeUndefined();
 
-      await update({ yes: true });
+      await update({ yes: true }, UPSTREAM_UPDATE);
 
       expect(readHashesV2(hashFilePath())[MANAGED_FILE]).toBe(correct);
     });
@@ -1673,7 +1690,7 @@ describe("update() integration", () => {
       writeProjectFile(MANAGED_FILE, customized);
       vi.mocked(inquirer.prompt).mockResolvedValue({ proceed: false });
 
-      await update({ yes: false });
+      await update({ yes: false }, UPSTREAM_UPDATE);
 
       expect(readHashesV2(hashFilePath())[MANAGED_FILE]).not.toBe(
         computeHash(customized),
@@ -1694,7 +1711,7 @@ describe("update() integration", () => {
         );
       }
 
-      await update({ yes: true });
+      await update({ yes: true }, UPSTREAM_UPDATE);
 
       const after = readHashesV2(hashFilePath());
       for (const relativePath of MIXED_OWNERSHIP) {

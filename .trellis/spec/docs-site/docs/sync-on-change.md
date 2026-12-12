@@ -69,19 +69,22 @@ Audit ALL of these, in BOTH the source and any independent copies:
 | `packages/cli/src/templates/common/commands/continue.md` | resume-routing table: `status=... → **<step>**` |
 | `packages/cli/src/templates/common/bundled-skills/trellis-meta/references/customize-local/change-workflow.md` | resume-at status-transition table: `Phase <step> (...)` |
 | `packages/cli/src/templates/copilot/prompts/finish-work.prompt.md` | Phase 3 ASCII flow list |
-| `marketplace/workflows/{native,tdd,channel-driven-subagent-dispatch}/workflow.md` | full independent workflow copies — same step body + Phase Index + breadcrumb scope ranges |
 
 Grep patterns that catch bare-number routing (run from repo root):
 
 ```bash
-# bare-number routing arrows / bold step refs / step-N.N anywhere in templates + marketplace
+# bare-number routing arrows / bold step refs / step-N.N anywhere in bundled templates
 grep -rnE "→ \*\*[0-9]\.[0-9]+\*\*|-> \*\*[0-9]\.[0-9]+\*\*|step [0-9]\.[0-9]+|Phase [0-9]\.[0-9]+|\*\*[0-9]\.[0-9]+\*\*" \
-  packages/cli/src/templates/ marketplace/ \
+  packages/cli/src/templates/ \
   --include="*.md" --include="*.toml" --include="*.prompt.md" \
   | grep -v "/dist/"
 ```
 
 Also verify the script tolerates a now-missing step: `python3 .trellis/scripts/get_context.py --mode phase --step <deleted>` must return a friendly "Step not found", not crash.
+
+This fork excludes the upstream Marketplace submodule. Do not require remote
+workflow mirrors during local checks. User-selected external workflows remain
+local, user-managed copies and are not synchronized by the product.
 
 ---
 

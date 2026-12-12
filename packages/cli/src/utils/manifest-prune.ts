@@ -14,10 +14,9 @@
  * self-correct on the next routine command.
  *
  * Rules:
- *   - `.trellis/*` entries are ALWAYS kept. `trellis uninstall` removes
- *     `.trellis/` wholesale via `fs.rmSync(..., { recursive: true })`, so
- *     manifest accuracy there doesn't affect uninstall data-loss. `update`
- *     also relies on these entries to detect user-modified workflow files.
+ *   - `.trellis/*` entries are ALWAYS kept. `update` relies on these entries
+ *     to detect user-modified workflow files. The uninstall removal planner
+ *     separately preserves project data while removing owned runtime files.
  *   - Root-level `AGENTS.md` is kept only when it still looks Trellis-managed
  *     (contains the managed block markers) or is missing on disk. This
  *     self-heals old poisoned manifests for user-owned AGENTS.md files that

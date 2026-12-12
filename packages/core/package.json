@@ -1,7 +1,7 @@
 {
-  "name": "@mindfoldhq/trellis-core",
-  "version": "0.6.17",
-  "description": "Trellis core SDK — channel and task domain primitives consumed by the Trellis CLI and downstream Node services",
+  "name": "@huangyue12120/huangyue-trellis-plus-core",
+  "version": "0.2.0",
+  "description": "Core channel, task, and memory primitives for huangyue trellis plus",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -34,7 +34,10 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "SOURCE.md"
   ],
   "sideEffects": false,
   "publishConfig": {
@@ -42,7 +45,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "pnpm run clean && tsc",
+    "build": "pnpm run clean && tsc && node ../../scripts/package-notices.mjs core",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "dev": "tsc --watch",
     "test": "vitest run",
@@ -58,7 +61,7 @@
     "agent",
     "events"
   ],
-  "author": "Mindfold LLC",
+  "author": "huangyue",
   "license": "AGPL-3.0-only",
   "devDependencies": {
     "@eslint/js": "^9.18.0",
@@ -73,6 +76,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/mindfold-ai/trellis.git"
+    "url": "https://github.com/huangyue12120/huangyue-trellis-plus.git"
   }
 }

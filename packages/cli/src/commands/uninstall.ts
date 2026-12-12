@@ -1,6 +1,6 @@
 /**
  * `trellis uninstall` — remove every file written by `trellis init` / `update`
- * from the current project, plus the `.trellis/` directory itself.
+ * from the current project, preserving project data and memory identities.
  *
  * The single source of truth for "what trellis wrote" is
  * `.trellis/.template-hashes.json`. Files outside that manifest are never
@@ -14,7 +14,7 @@
  *      file is fully empty afterwards, we delete it.
  *
  * Whether the user has modified a manifest-listed file or not, it is removed
- * (per the PRD: "全删"). The `.trellis/` tree is removed unconditionally.
+ * except for project data retained by the removal planner.
  */
 
 import { execFileSync } from "node:child_process";
@@ -59,7 +59,9 @@ function renderPlan(cwd: string, plan: UninstallPlan): void {
     .map((d) => d.posixPath);
 
   console.log(
-    chalk.red.bold(`Will be deleted (${deletePaths.length + 1} entries):`),
+    chalk.red.bold(
+      `Will be deleted (${deletePaths.length + Number(plan.removeTrellisDir)} entries):`,
+    ),
   );
   for (const p of deletePaths) {
     console.log(`  ${chalk.red("-")} ${p}`);
@@ -96,6 +98,11 @@ function renderPlan(cwd: string, plan: UninstallPlan): void {
     );
   }
 
+  console.log(
+    chalk.gray(
+      "Preserved: .trellis/spec, tasks, workspace, project identity/config, and AgentMemory data.",
+    ),
+  );
   console.log();
 }
 
@@ -221,14 +228,19 @@ export async function uninstall(options: UninstallOptions = {}): Promise<void> {
     );
   }
 
-  const plan = buildManagedRemovalPlan(cwd, prunedHashes);
+  const plan = buildManagedRemovalPlan(cwd, prunedHashes, {
+    strictPaths: true,
+    preserveProjectData: true,
+  });
   renderPlan(cwd, plan);
 
   // .trellis/ holds user-authored specs, task PRDs, and journals that have no
   // backup here. Surface any uncommitted such files before deleting the tree,
   // and — for scripted `--yes` runs where nobody reads the warning — fail
   // closed unless explicitly overridden.
-  const uncommitted = collectUncommittedTrellisData(cwd);
+  const uncommitted = plan.removeTrellisDir
+    ? collectUncommittedTrellisData(cwd)
+    : [];
   if (uncommitted.length > 0) {
     console.warn(
       chalk.red.bold(

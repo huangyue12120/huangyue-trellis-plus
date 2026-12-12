@@ -1,10 +1,9 @@
 /**
  * Integration tests for the uninstall uncommitted-data guard (audit 🔴-7).
  *
- * `trellis uninstall` deletes the whole .trellis/ tree — including
- * user-authored specs, task PRDs, and journals — with no backup. When those
- * hold uncommitted work, a scripted `--yes` run must fail closed rather than
- * silently destroy them.
+ * `trellis uninstall` preserves specs, task PRDs, journals, and identities.
+ * Uncommitted project data survives even when an older destructive-uninstall
+ * environment override is present.
  *
  * Uses real git + real python (no child_process mock) because the guard
  * shells out to `git status` and init shells out to `python3 --version`.
@@ -96,7 +95,7 @@ describe.skipIf(!canRun)("uninstall uncommitted-data guard", () => {
     expect(collectUncommittedTrellisData(tmpDir)).toEqual([]);
   });
 
-  it("refuses --yes uninstall while user data is uncommitted, leaving .trellis intact", async () => {
+  it("preserves uncommitted user data while removing runtime with --yes", async () => {
     const specFile = path.join(tmpDir, ".trellis", "spec", "my-rules.md");
     fs.mkdirSync(path.dirname(specFile), { recursive: true });
     fs.writeFileSync(specFile, "unsaved work");
@@ -107,14 +106,14 @@ describe.skipIf(!canRun)("uninstall uncommitted-data guard", () => {
         throw new Error(`process.exit(${code ?? 0})`);
       }) as never);
 
-    await expect(uninstall({ yes: true })).rejects.toThrow("process.exit(1)");
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    // Nothing was deleted — the spec and the tree survive.
-    expect(fs.existsSync(specFile)).toBe(true);
+    await uninstall({ yes: true });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(fs.readFileSync(specFile, "utf-8")).toBe("unsaved work");
     expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/scripts/task.py"))).toBe(false);
   });
 
-  it("TRELLIS_ALLOW_DIRTY_UNINSTALL=1 overrides the guard", async () => {
+  it("TRELLIS_ALLOW_DIRTY_UNINSTALL=1 still preserves user data", async () => {
     const specFile = path.join(tmpDir, ".trellis", "spec", "my-rules.md");
     fs.mkdirSync(path.dirname(specFile), { recursive: true });
     fs.writeFileSync(specFile, "unsaved work");
@@ -122,8 +121,8 @@ describe.skipIf(!canRun)("uninstall uncommitted-data guard", () => {
 
     await uninstall({ yes: true });
 
-    // Override honored — the tree is removed.
-    expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(false);
+    expect(fs.readFileSync(specFile, "utf-8")).toBe("unsaved work");
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/scripts/task.py"))).toBe(false);
   });
 
   it("committed user data does not block --yes uninstall", async () => {
@@ -132,6 +131,7 @@ describe.skipIf(!canRun)("uninstall uncommitted-data guard", () => {
 
     await uninstall({ yes: true });
 
-    expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/spec"))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/scripts/task.py"))).toBe(false);
   });
 });

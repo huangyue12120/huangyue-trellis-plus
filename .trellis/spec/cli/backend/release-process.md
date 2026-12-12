@@ -1,328 +1,151 @@
-# Release Process
+# Release process
 
-> Release, versioning, docs, and npm publishing rules for the Trellis monorepo.
+This fork distributes the CLI and core under its own npm identities:
 
----
+| Package | Role |
+| --- | --- |
+| `@huangyue12120/huangyue-trellis-plus` | CLI, retaining `trellis` and `tl` commands |
+| `@huangyue12120/huangyue-trellis-plus-core` | Core APIs |
 
-## Overview
+Both use `AGPL-3.0-only`, the same version, and the same npm dist-tag. Never
+publish either upstream `@mindfoldhq/*` package from this fork.
 
-Trellis publishes two npm packages from one git tag:
+The CLI retains its internal `@mindfoldhq/trellis-core` import name through a
+workspace alias. The source dependency must be
+`workspace:@huangyue12120/huangyue-trellis-plus-core@*`; the packed dependency
+must be `npm:@huangyue12120/huangyue-trellis-plus-core@<exact-version>`.
+This is a local compatibility key, not an upstream registry dependency.
 
-| Package | Role | Published by |
-|---|---|---|
-| `@mindfoldhq/trellis` | User-facing CLI | GitHub Actions only |
-| `@mindfoldhq/trellis-core` | Programmatic core APIs used by the CLI and external integrations | GitHub Actions only |
+## Preconditions
 
-The package pair is version-locked. Every published version must exist for both packages with the exact same version and npm dist-tag.
+Official publication runs only through `.github/workflows/publish.yml`, on
+`v<version>` tag pushes in the product repository. A GitHub Release event
+does not trigger publication. The tag must match both package versions and
+point to a commit on `main`.
 
----
+Configure an `npm` GitHub environment and npm Trusted Publishers for both
+package identities, referencing this repository, `publish.yml`, and the `npm`
+environment. The publish job uses GitHub OIDC and npm >=11.5.1; it has no
+long-lived npm token. A new package needs a first-publication bootstrap before
+its Trusted Publisher can be configured. Plan that owner action before pushing
+a publication tag: make verified corresponding source and build inputs public
+first, publish the exact verified tarballs as the package owner (core before
+CLI), and then configure both Trusted Publishers.
 
-## CI-only publishing
+Do not publish from a source directory; the first-publication bootstrap is
+the only exception to publication through CI. Never move an already published
+version tag or overwrite its verified assets. Correct release defects with a
+new version unless the failed version has never been published.
 
-Official npm publishing must happen through `.github/workflows/publish.yml`.
+## Required checks
 
-Do not run `npm publish` or `pnpm publish` locally for official Trellis packages. Local machines may run `pnpm pack`, `release-preflight`, tests, lint, typecheck, and dry-run checks, but not package publication.
-
-If a CI publish looks partial or inconsistent:
-
-1. Inspect the GitHub Actions publish run.
-2. Verify public npm visibility:
-   ```bash
-   npm view @mindfoldhq/trellis@<version> version dist-tags --json --registry=https://registry.npmjs.org/
-   npm view @mindfoldhq/trellis-core@<version> version dist-tags --json --registry=https://registry.npmjs.org/
-   ```
-3. Fix the workflow or release scripts.
-4. Re-run the CI path or move the tag after the fix when the same version is still the intended release artifact.
-
-Do not compensate by publishing one missing package locally. That creates a release artifact without CI provenance and hides the workflow failure from the next release.
-
-The publish workflow must verify both packages after publish with:
-
-```bash
-node packages/cli/scripts/release-preflight.js verify-npm --package all
-```
-
----
-
-## Version invariants
-
-| Invariant | Rule |
-|---|---|
-| Shared version | `packages/cli/package.json` and `packages/core/package.json` must have the same `version`. |
-| Shared tag | Git tag `v<version>` must match both package versions. |
-| Shared npm dist-tag | `beta` for `-beta.N`, `rc` for `-rc.N`, `alpha` for `-alpha.N`, `latest` for GA. |
-| Source dependency | CLI source depends on core with `workspace:*`. |
-| Packed dependency | Published CLI package must depend on `@mindfoldhq/trellis-core` with the exact release version. |
-
-`packages/cli/scripts/release-preflight.js` is the source of truth for these checks.
-
-Required gates:
-
-```bash
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm typecheck
+pnpm lint
+pnpm test
 node packages/cli/scripts/release-preflight.js check-versions
 node packages/cli/scripts/release-preflight.js verify-packed-cli
-node packages/cli/scripts/release-preflight.js publish-plan
 ```
 
----
-
-## Branch and release tracks
-
-| Track | Branch pattern | Version pattern | npm tag | Notes |
-|---|---|---|---|---|
-| Stable | `main` | `X.Y.Z` | `latest` | Patch/minor/major GA releases. |
-| Beta | `feat/vX.Y.Z-beta` or equivalent long-lived beta branch | `X.Y.Z-beta.N` | `beta` | Feature incubation. CLI and core both publish beta versions. |
-| RC | release candidate branch or the stabilized beta branch | `X.Y.Z-rc.N` | `rc` | Pre-GA validation. CLI and core both publish rc versions. |
-| GA promotion | stable release branch / `main` | `X.Y.Z` | `latest` | Promote the release candidate into the stable docs and latest npm tag. |
-
-A new beta cycle starts from the current stable/release baseline and uses the next minor or major version, for example `0.6.0-beta.0` after `0.5.x`. It does not continue an older beta line after that line has moved to RC or GA.
-
-Stable fixes normally flow from `main` to beta/rc by cherry-pick. Beta-only features do not flow back to `main` by cherry-pick; rewrite them as stable-ready commits when needed.
-
----
-
-## Docs-site lifecycle
-
-The docs-site root path holds the current stable docs. Beta and RC content live under `beta/` and `rc/`.
-
-| Transition | Script | When |
-|---|---|---|
-| Start a new beta | `docs-site/scripts/docs-beta-start.sh` | Before the first `pnpm release:beta` for a new minor/major, for example `0.6.0-beta.0`. |
-| Beta to RC | `docs-site/scripts/docs-beta-to-rc.sh` | Before the first `pnpm release:rc`, for example `0.6.0-rc.0`. |
-| RC to GA | `docs-site/scripts/docs-promote.sh` | Before `pnpm release:promote`. |
-
-Per-patch beta, RC, or GA releases do not run these lifecycle scripts. They add changelog MDX files, update `docs-site/docs.json`, commit the docs-site submodule first, then bump the submodule pointer in the main repo.
-
-Full docs details live in `.trellis/spec/docs-site/docs/release-lifecycle.md`.
-
----
-
-## Submodule commit ordering
-
-When a release touches `docs-site` or `marketplace`, commit and push the submodule first, then commit the submodule pointer in the main repo.
-
-Correct order:
-
-```bash
-cd docs-site
-git add . && git commit -m "docs: changelog v<version>" && git push origin main
-
-cd ..
-git add docs-site
-git commit -m "chore: bump docs-site for v<version>"
-git push origin <branch>
-```
-
-`packages/cli/scripts/release.js` excludes `docs-site` and `marketplace` from its automatic pre-release staging so submodule pointer changes cannot be hidden inside a generic release commit.
-
-### Contract: every modified submodule must be pushed before the version tag
-
-The tag-triggered `publish.yml` CI runs `git submodule update --init --recursive` against the tagged commit. If **any** submodule pointer references a SHA that doesn't exist on the submodule's remote, CI fails at checkout with:
-
-```
-fatal: remote error: upload-pack: not our ref <SHA>
-fatal: Fetched in submodule path '<name>', but it did not contain <SHA>. Direct fetching of that commit failed.
-```
-
-This is per-submodule. Pushing `docs-site` but forgetting `marketplace` (or vice versa) still fails. Verify all submodules before `pnpm release`:
-
-```bash
-git submodule foreach 'git fetch origin -q; sha=$(git rev-parse HEAD); \
-  git merge-base --is-ancestor $sha origin/main \
-    && echo "ok $name" || echo "FAIL $name $sha not on remote"'
-```
-
-### Don't: test submodule reachability with `ls-remote`
-
-**Problem**:
-
-```bash
-git submodule foreach 'sha=$(git rev-parse HEAD); git ls-remote origin $sha | grep -q $sha && ...'
-```
-
-**Why it's bad**: `ls-remote` matches **ref names**, not commits. It finds a SHA
-only when that SHA is itself a branch or tag tip. A submodule pointer at any
-earlier commit on `main` — which is the normal case, since pointers are bumped
-after the submodule moves on — reports `FAIL` while CI fetches it without
-trouble. Observed 2026-08-06 while preparing v0.6.13: both submodules reported
-`FAIL`, both were reachable.
-
-A check that fails on healthy input is worse than no check. It trains you to
-ignore it, which is how the v0.6.4 incident below happens a second time.
-
-**Instead**: fetch, then ask whether the SHA is an ancestor of the remote branch
-— that is the same question CI answers when it materialises the pointer.
-
-Any `FAIL` line means: `cd <submodule> && git checkout -B main && git push origin main` before tagging. If the tag was already pushed when you discover the miss, recover by pushing the submodule then re-running the failed CI jobs (`gh run rerun <id> --failed`) — no new tag is needed.
-
-> **Incident note (2026-06, v0.6.4).** `marketplace/workflows/native/workflow.md` was touched as a parity mirror for a bundled template edit, committed in-submodule, and pointer-bumped in the main repo — but the submodule itself was never pushed to its `origin/main`. `pnpm release` happily tagged `v0.6.4`; CI fetched the new tag, tried to materialise the marketplace pointer `680bcbb`, and died at checkout. Fix took two commands (`git -C marketplace push origin main` + `gh run rerun --failed`) but the failure mode is invisible from main-repo `git status` (the submodule is "clean" locally), which is exactly why the verify step above is mandatory and not advisory.
-
-### Contract: the pre-release sweep MUST exclude `.trellis/`
-
-The pre-release `git add` in `release.js` (the `chore: pre-release updates`
-commit) **must** exclude `.trellis/` from its pathspec, alongside `docs-site`
-and `marketplace`:
-
-```js
-run("git add -A -- ':!docs-site' ':!marketplace' ':!.trellis'");
-```
-
-`.trellis/tasks/` is not gitignored, so a blanket `git add -A` sweeps in any
-dirty in-progress task dirs, workspace journal drafts, and runtime artifacts
-that happen to be present in the release session. Staging `.trellis/` is only
-ever allowed through `common/safe_commit.py`'s precise allowlist (see the
-"unscoped `.trellis` staging" bug class in `script-conventions.md`) — never
-through a release-time blanket stage.
-
-> **Incident note (2026-06, #303).** A `release.js` pre-release `git add -A`
-> that excluded only `docs-site`/`marketplace` swept 6 unrelated in-progress
-> community-governance task files into the pre-release commit twice
-> (`5ee43ecc`, `ec123deb`). The maintainer had to `git rm --cached` three
-> times (`d66405d9`, `81960120`, `3c3219cf`) before finally tracking the
-> drafts to stop the bleed (`e83233c9`). The same staging-scope defect also
-> lives in `add_session.py` (the #303 body) and in ad-hoc human/AI
-> `git add -A`. This contract exists so the release route can never re-open
-> that escape hatch. See `script-conventions.md` → "Absolute prohibition:
-> never blanket-stage" for the full bug-class writeup.
-
----
-
-## Manifest continuity across branches
-
-Each release branch maintains its own `packages/cli/src/migrations/manifests/<version>.json`. The CLI update logic walks the manifest chain between `fromVersion` and `toVersion`, so every published version that a user can upgrade through must have a local manifest on the release branch.
-
-When a stable patch manifest is missing from a beta branch:
-
-```bash
-git show main:packages/cli/src/migrations/manifests/<version>.json \
-  > packages/cli/src/migrations/manifests/<version>.json
-git add packages/cli/src/migrations/manifests/<version>.json
-git commit -m "chore: restore manifest <version> from main"
-```
-
-Restore published manifests deliberately. Do not auto-merge whole manifest directories across release branches, because branch-specific manifests can mention files that do not exist on the other branch.
-
----
-
-## Release command sequence
-
-The root release scripts delegate to the CLI package:
-
-```bash
-pnpm release
-pnpm release:beta
-pnpm release:rc
-pnpm release:promote
-```
-
-`packages/cli/scripts/release.js` runs:
-
-1. `check-manifest-continuity`
-2. `check-docs-changelog --type beta|rc|promote` for prerelease/promotion tracks
-3. core tests
-4. CLI tests
-5. pre-release commit excluding `docs-site`, `marketplace`, and `.trellis`
-6. `bump-versions.js <type>` to update both package versions together
-7. `release-preflight check-versions`
-8. version commit with the version string as the commit message
-9. git tag `v<version>`
-10. push branch and tags
-11. GitHub Actions publish workflow builds, tests, packs, publishes, and verifies both packages
-
-The release script does not publish locally. The pushed tag is what starts official npm publication.
-
----
-
-## Publish workflow sequence
-
-`.github/workflows/publish.yml` runs on `v*` tag push and GitHub Release publication. It is idempotent for reruns on the same tag.
-
-Required order:
-
-1. install dependencies
-2. `release-preflight check-versions --require-tag`
-3. `pnpm typecheck`
-4. `pnpm test`
-5. `pnpm build`
-6. `release-preflight verify-packed-cli`
-7. `release-preflight publish-plan --github`
-8. publish `@mindfoldhq/trellis-core` if missing
-9. publish `@mindfoldhq/trellis` if missing
-10. `release-preflight verify-npm --package all`
-
-Core publishes first because the CLI package depends on the exact core version in the packed artifact.
-
----
-
-## Artifact verification for release-claimed assets
-
-Any changelog, docs page, or marketplace entry that says a feature is "bundled",
-"installed automatically", or "included with Trellis" must be verified against
-the built package artifact, not only against the source tree.
-
-Before tagging a release that adds or changes a bundled template, skill,
-workflow, hook, script, or generated platform asset:
-
-1. Run the CLI build.
-2. Run `npm pack --dry-run --json` from `packages/cli/` and check the expected
-   `dist/templates/**` paths are present.
-3. Use the built binary (`node packages/cli/bin/trellis.js`) in a fresh temp
-   git repository and run the user-facing command that should install the
-   asset.
-4. Check both the generated files and `.trellis/.template-hashes.json` for the
-   expected paths.
-5. Run `trellis update --dry-run` from the temp repository and confirm it
-   reports the project is already up to date.
-
-This gate is required when docs are updated before or separately from the code
-branch that actually adds the distributable files. A source file existing on
-another branch, in `marketplace/`, or in a docs submodule is not evidence that
-the npm package contains it.
-
-Example for a built-in multi-file skill:
-
-```bash
-pnpm --filter @mindfoldhq/trellis build
-
-cd packages/cli
-npm pack --dry-run --json | grep 'dist/templates/common/bundled-skills/<skill>/SKILL.md'
-cd ../..
-
-tmpdir=$(mktemp -d /tmp/trellis-release-smoke-XXXXXX)
-printf '{"name":"trellis-smoke","version":"0.0.0"}\n' > "$tmpdir/package.json"
-git -C "$tmpdir" init -q
-(
-  cd "$tmpdir"
-  node /path/to/Trellis/packages/cli/bin/trellis.js init -u smoke --yes --claude --codex
-  test -f .claude/skills/<skill>/SKILL.md
-  test -f .agents/skills/<skill>/SKILL.md
-  grep -q '<skill>' .trellis/.template-hashes.json
-  node /path/to/Trellis/packages/cli/bin/trellis.js update --dry-run
-)
-```
-
----
-
-## Pre-release checklist
-
-- [ ] Worktree is clean except intentional release changes.
-- [ ] Relevant coding specs have been read.
-- [ ] Manifest exists for the target version.
-- [ ] English and Chinese docs-site changelogs exist and match 1:1.
-- [ ] `docs-site/docs.json` points to the new changelog.
-- [ ] Submodule commits are pushed before main repo pointer commits.
-- [ ] `node packages/cli/scripts/release-preflight.js check-versions` passes.
-- [ ] `node packages/cli/scripts/release-preflight.js verify-packed-cli` passes.
-- [ ] Release-claimed bundled assets are verified in `npm pack --dry-run --json` and a fresh temp-directory `trellis init` / `trellis update --dry-run` smoke test.
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass or the blocker is recorded.
-- [ ] Breaking releases include `migrationGuide` and `aiInstructions` in the manifest.
-- [ ] Official package publication is left to CI.
-
----
-
-## Cross-references
-
-- Core/CLI code ownership and package boundaries: `trellis-core-sdk.md`
-- Manifest format and migration types: `migrations.md`
-- Docs lifecycle: `.trellis/spec/docs-site/docs/release-lifecycle.md`
-- Native dependency policy: `quality-guidelines.md`
+The normal CLI build copies `LICENSE`, `NOTICE`, and `SOURCE.md` into each
+package and `README.md` into the CLI. Both tarballs must include the license
+text and source access instructions.
+
+For bundled assets, inspect the packed tarball and run `trellis init` in a
+fresh temporary git repository using the built CLI. Confirm the installed
+files, template hashes, and `trellis update --dry-run` behavior. An asset in
+the source tree alone is not evidence of npm installation.
+
+## Source and build-input delivery
+
+The product excludes the upstream `marketplace` gitlink and its checkout.
+Retain only the reviewed, pinned `docs-site` submodule. Archive the actual
+tagged Git tree; do not introduce a special archive filter that hides a
+retained dependency. All recursive gitlinks still require exact-pin evidence
+in `scripts/release-submodule-licenses.json`; unknown pins must fail closed.
+CI watches `.gitmodules` and `docs-site` for source-input changes.
+
+Third-party spec/workflow templates require explicit CLI sources or an
+existing saved spec registry. There is no implicit upstream Marketplace
+fallback. User-selected external templates are not bundled build inputs;
+new bundled third-party content requires a redistribution review.
+
+`SOURCE.md` describes the public correspondence contract. Every official
+release must attach:
+
+1. The exact CLI and core `.tgz` files that will be published.
+2. A complete source archive from the exact tagged commit, recursively
+   including all initialized submodules at their pinned commits.
+3. A build-input archive with the lockfile, all fetched development and
+   production dependencies in an offline pnpm store, the pinned pnpm
+   distribution, and toolchain metadata.
+4. A release manifest and SHA-256 checksums for every asset.
+
+`node scripts/release-artifacts.mjs prepare <directory>` requires a clean
+tagged source checkout and fails on changed or missing source inputs.
+The manifest records the exact source commit, upstream baseline, recursive
+submodule commits, tool versions, lockfile digest, package identities,
+archive digests, and npm SHA-512 integrity values.
+
+The workflow builds and validates once, packs once, and publishes the source
+and build-input assets on GitHub before npm publication. It then downloads
+the publicly served assets and verifies them again. A separate job in the
+`npm` environment receives the immutable Actions artifact, verifies all
+digests and package identities, and publishes the same tarballs without
+rebuilding or repacking.
+
+A rerun reuses an existing complete GitHub Release and fails if its assets
+are missing, corrupt, or point to another commit. An already published npm
+version is skipped only if its integrity and dist-tag match the verified
+artifact. A registry failure other than absence must stop publication.
+The repository must be public, and the reused Release must be published
+with the exact asset set and public download locations. Every source blob
+and executable mode is checked against the recursive pinned Git tree.
+An offline rebuild from the archived pnpm distribution and store must pass
+before a new Release is created, and must pass again when reusing a Release.
+Repack both packages from the offline build and compare the archived entry
+paths, types, file bytes, modes, and link targets with the actual release
+tarballs. A successful build or the presence of `dist/index.js` is not enough.
+
+This establishes matching source and integrity, not a claim of bit-for-bit
+reproducible builds. Supply the recorded Node.js version and architecture
+when rebuilding with the offline store.
+
+## Fork version history
+
+The initial `0.2.0` is a proposed fork baseline, subject to the release gates.
+The existing npm `0.1.0` prototype remains untouched and is not a Trellis
+installation that can be updated through upstream migration manifests.
+Old upstream migration manifests remain in the source for inherited
+compatibility; they do not establish that those versions were published by
+this fork.
+Product manifests live in `src/migrations/product-manifests/` and carry the
+product CLI identity in `distribution`. The continuity gate checks only
+versions on the product's `0.2.0` release line and later; older AgentMemory
+prototypes and retained upstream manifests cannot satisfy that contract.
+
+Before a later release, maintain both package versions together and create
+the fork's migration manifest deliberately. Check npm history against this
+product identity. Keep all previously published fork manifests available.
+
+Retained upstream release helpers can commit, tag, and push; invoking them
+requires explicit authorization for those actions. They do not replace the
+checks or source delivery requirements above.
+
+## Submodules and staging
+
+All pinned submodule commits must be reachable from their public remotes
+before tagging. Record reviewed redistribution evidence for each recursive
+pin in `scripts/release-submodule-licenses.json`. If a pin has no documented
+permission, stop the release; do not skip its content in the source archive.
+Push a changed submodule before updating its parent pointer.
+Never blanket-stage `.trellis/` or unrelated workspace state during a release.
+Keep development tasks, personal journals, runtime databases, and secrets out
+of the product source and npm artifacts.
+
+Upstream authorship, existing notices, and dependency licenses must remain
+available. Adding an external skill or source file requires a separate
+license and attribution review; listing a repository as a design reference
+does not authorize copying it.

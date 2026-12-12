@@ -75,7 +75,7 @@ describe("uninstall() integration", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it("#3 init → uninstall → project is clean", async () => {
+  it("#3 init → uninstall preserves project data and removes managed runtime", async () => {
     await init({ yes: true, claude: true, cursor: true, force: true });
 
     // Sanity: init wrote things.
@@ -85,11 +85,28 @@ describe("uninstall() integration", () => {
 
     const hashesBefore = loadHashes(tmpDir);
     expect(Object.keys(hashesBefore).length).toBeGreaterThan(0);
+    const projectData = Object.fromEntries(
+      Object.keys(hashesBefore)
+        .filter((managedPath) =>
+          managedPath.startsWith(".trellis/") &&
+          !managedPath.startsWith(".trellis/scripts/") &&
+          !managedPath.startsWith(".trellis/agents/") &&
+          managedPath !== ".trellis/workflow.md",
+        )
+        .map((managedPath) => [
+          managedPath,
+          fs.readFileSync(path.join(tmpDir, managedPath), "utf-8"),
+        ]),
+    );
 
     await uninstall({ yes: true });
 
-    // .trellis/ should be gone.
-    expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/scripts"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".trellis/workflow.md"))).toBe(false);
+    for (const [managedPath, content] of Object.entries(projectData)) {
+      expect(fs.readFileSync(path.join(tmpDir, managedPath), "utf-8")).toBe(content);
+    }
 
     // Every opaque manifest path (non-structured files) should be gone.
     // Structured config files (settings.json/hooks.json/config.toml/
@@ -105,6 +122,7 @@ describe("uninstall() integration", () => {
       "/package.json",
     ];
     const stillPresentOpaque = Object.keys(hashesBefore).filter((p) => {
+      if (Object.hasOwn(projectData, p)) return false;
       const isStructured = STRUCTURED_TAILS.some((tail) => p.endsWith(tail));
       if (isStructured) return false;
       return fs.existsSync(path.join(tmpDir, ...p.split("/")));

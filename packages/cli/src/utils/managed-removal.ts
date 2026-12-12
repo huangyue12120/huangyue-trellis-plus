@@ -62,6 +62,22 @@ export interface ManagedRemovalPlan {
 export interface BuildManagedRemovalPlanOptions {
   /** Strict path/symlink handling required by reversible ablation. */
   strictPaths?: boolean;
+  preserveProjectData?: boolean;
+}
+
+function isPreservedProjectData(posixPath: string): boolean {
+  if (
+    posixPath === ".codex/agent-memory.json" ||
+    posixPath === ".agent-memory" ||
+    posixPath.startsWith(".agent-memory/")
+  )
+    return true;
+  if (!posixPath.startsWith(".trellis/")) return false;
+  return (
+    !posixPath.startsWith(".trellis/scripts/") &&
+    !posixPath.startsWith(".trellis/agents/") &&
+    posixPath !== ".trellis/workflow.md"
+  );
 }
 
 /** A safe lstat that distinguishes an absent path from a filesystem error. */
@@ -241,7 +257,10 @@ export function buildManagedRemovalPlan(
   options: BuildManagedRemovalPlanOptions = {},
 ): ManagedRemovalPlan {
   const structured = buildStructuredFileSpecs();
-  const allPosixPaths = Object.keys(hashes);
+  const allPosixPaths = Object.keys(hashes).filter(
+    (posixPath) =>
+      !options.preserveProjectData || !isPreservedProjectData(posixPath),
+  );
   const deletions: PlannedDeletion[] = [];
   const modifications: PlannedModification[] = [];
 
@@ -274,6 +293,13 @@ export function buildManagedRemovalPlan(
     const content = fs.readFileSync(absPath, "utf-8");
     const result = spec.scrub(content, allPosixPaths);
     if (
+      options.preserveProjectData &&
+      result.content === content &&
+      !result.fullyEmpty
+    ) {
+      continue;
+    }
+    if (
       options.strictPaths &&
       !result.fullyEmpty &&
       result.content === content
@@ -297,7 +323,7 @@ export function buildManagedRemovalPlan(
   return {
     deletions,
     modifications,
-    removeTrellisDir: true,
+    removeTrellisDir: !options.preserveProjectData,
     allPosixPaths,
   };
 }

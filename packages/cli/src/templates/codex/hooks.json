@@ -5,6 +5,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/inject-workflow-state.py",
             "timeout": 15
           }
@@ -12,6 +21,15 @@
       }
     ],
     "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      },
       {
         "matcher": "^(?:trellis-implement|trellis-check|trellis-research)$",
         "hooks": [
@@ -22,6 +40,14 @@
           }
         ]
       }
-    ]
+    ],
+    "SessionStart": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "PreCompact": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "PostCompact": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "PreToolUse": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "SubagentStop": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}]
   }
 }

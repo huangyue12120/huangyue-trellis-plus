@@ -7,7 +7,12 @@ import {
   getConfigTemplate,
   getHooksConfig,
 } from "../templates/codex/index.js";
-import { ensureDir } from "../utils/file-writer.js";
+import { ensureDir, getWriteMode } from "../utils/file-writer.js";
+import { writeFileAtomic } from "../utils/atomic-write.js";
+import {
+  collectAgentMemoryTemplates,
+  preserveAgentMemoryConfig,
+} from "./agent-memory.js";
 import {
   resolvePlaceholders,
   resolveAllAsSkillsNeutral,
@@ -178,6 +183,9 @@ export function collectCodexTemplates(): Map<string, string> {
     files.set(k, v);
   }
   files.set(".codex/hooks.json", resolvePlaceholders(getHooksConfig()));
+  for (const [filePath, content] of collectAgentMemoryTemplates()) {
+    files.set(filePath, content);
+  }
   const config = getConfigTemplate();
   files.set(`.codex/${config.targetPath}`, config.content);
 
@@ -196,7 +204,32 @@ export async function configureCodex(cwd: string): Promise<void> {
   // which is a no-op (replacePythonCommandLiterals is idempotent).
   const files = renderTemplateMap(collectCodexTemplates());
   preserveCodexAgentModelKeys(cwd, files);
+  preserveAgentMemoryConfig(cwd, files);
+  if (getWriteMode() === "append") {
+    for (const filePath of [".codex/agent-memory.json", ".codex/hooks.json"]) {
+      if (fs.existsSync(path.join(cwd, filePath))) files.delete(filePath);
+    }
+  }
   await writeTemplateMap(cwd, files);
+  const ignorePath = path.join(cwd, ".gitignore");
+  const previousIgnore = fs.existsSync(ignorePath)
+    ? fs.readFileSync(ignorePath, "utf-8")
+    : "";
+  const ignoreLines = previousIgnore.split(/\r?\n/);
+  const missingLines = ["/.agent-memory/", "/.codex/agent-memory.json"].filter(
+    (entry) => !ignoreLines.includes(entry),
+  );
+  if (missingLines.length > 0) {
+    writeFileAtomic(
+      ignorePath,
+      previousIgnore +
+        (previousIgnore.length > 0 && !previousIgnore.endsWith("\n")
+          ? "\n"
+          : "") +
+        missingLines.join("\n") +
+        "\n",
+    );
+  }
 
   // RESIDUAL — not expressible as a path→content pair: a directory with no
   // files in it. Trellis ships no Codex-specific skills (the workflow skills

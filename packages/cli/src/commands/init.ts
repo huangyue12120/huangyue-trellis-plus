@@ -20,6 +20,10 @@ import {
 import { AI_TOOLS, type CliFlag } from "../types/ai-tools.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import { VERSION } from "../constants/version.js";
+import {
+  requireCompatibleDistributionForInit,
+  writeDistributionIdentity,
+} from "../utils/distribution.js";
 import { agentsMdContent } from "../templates/markdown/index.js";
 import {
   setWriteMode,
@@ -51,13 +55,11 @@ import {
   type SpecRegistryConfig,
 } from "../utils/registry-config.js";
 import {
-  fetchTemplateIndex,
   probeRegistryIndex,
   downloadTemplateById,
   downloadRegistryDirect,
   parseRegistrySource,
   TIMEOUTS,
-  TEMPLATE_INDEX_URL,
   type SpecTemplate,
   type TemplateStrategy,
   type RegistrySource,
@@ -1118,6 +1120,21 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   const cwd = process.cwd();
+
+  requireCompatibleDistributionForInit(cwd);
+  if (options.template && !options.registry) {
+    throw new Error("Spec templates require an explicit --registry <source>.");
+  }
+  if (
+    options.workflow &&
+    options.workflow !== NATIVE_WORKFLOW_ID &&
+    !options.workflowSource
+  ) {
+    throw new Error(
+      `Workflow template "${options.workflow}" requires --workflow-source <source>.`,
+    );
+  }
+
   const isFirstInit = !fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW));
   // Captured here (before createWorkflowStructure + init_developer run) so
   // the three-branch dispatch at the bottom can tell "fresh clone joiner"
@@ -1335,7 +1352,7 @@ export async function init(options: InitOptions): Promise<void> {
         remoteSpecPackages = new Set<string>();
 
         // Per-package template selection (unless -y mode: all use blank spec)
-        if (!options.yes && !options.template) {
+        if (!options.yes && !options.template && registry) {
           for (const pkg of detected) {
             const { specSource } = await inquirer.prompt<{
               specSource: string;
@@ -1361,7 +1378,12 @@ export async function init(options: InitOptions): Promise<void> {
               );
               console.log(chalk.blue(`📦 Select template for ${pkg.name}...`));
               // Fetch templates if not already done
-              const templates = await fetchTemplateIndex();
+              const probe = await probeRegistryIndex(
+                `${registry.rawBaseUrl}/index.json`,
+                registry,
+              );
+              if (probe.error) throw probe.error;
+              const templates = probe.templates;
               const specTemplates = templates
                 .filter((t) => t.type === "spec")
                 .map((t) => ({
@@ -1386,8 +1408,9 @@ export async function init(options: InitOptions): Promise<void> {
                   templateId,
                   templateStrategy,
                   templates.find((t) => t.id === templateId),
-                  undefined,
+                  registry,
                   destDir,
+                  probe.backend,
                 );
 
                 if (result.success) {
@@ -1486,18 +1509,16 @@ export async function init(options: InitOptions): Promise<void> {
   let fetchedTemplates: SpecTemplate[] = [];
   let registryBackend: RegistryBackend | undefined;
 
-  // Determine the index URL based on registry
-  const indexUrl = registry
-    ? `${registry.rawBaseUrl}/index.json`
-    : TEMPLATE_INDEX_URL;
-
   if (monorepoPackages) {
     // Monorepo: template selection already handled above
   } else if (options.template) {
     // Template specified via --template flag
     selectedTemplate = options.template;
     if (registry) {
-      const probeResult = await probeRegistryIndex(indexUrl, registry);
+      const probeResult = await probeRegistryIndex(
+        `${registry.rawBaseUrl}/index.json`,
+        registry,
+      );
       registryBackend = probeResult.backend;
       if (probeResult.error) {
         console.log(chalk.red(`Error: ${probeResult.error.message}`));
@@ -1513,10 +1534,10 @@ export async function init(options: InitOptions): Promise<void> {
       }
       fetchedTemplates = probeResult.templates;
     }
-  } else if (!options.yes) {
+  } else if (!options.yes && registry) {
     // Interactive mode: show template selection
     const timeoutSec = TIMEOUTS.INDEX_FETCH_MS / 1000;
-    const sourceLabel = registry ? registry.gigetSource : TEMPLATE_INDEX_URL;
+    const sourceLabel = registry.gigetSource;
     console.log(
       chalk.gray(`   Fetching available templates from ${sourceLabel}`),
     );
@@ -1528,45 +1549,32 @@ export async function init(options: InitOptions): Promise<void> {
       );
     }, 1000);
     process.stdout.write(chalk.gray(`   Loading... 0s/${timeoutSec}s`));
-    let templates: SpecTemplate[];
-    let registryProbeNotFound = false;
-    let registryProbeError: Error | undefined;
-    if (registry) {
-      const probeResult = await probeRegistryIndex(indexUrl, registry);
-      templates = probeResult.templates;
-      registryProbeNotFound = probeResult.isNotFound;
-      registryProbeError = probeResult.error;
-      registryBackend = probeResult.backend;
-    } else {
-      templates = await fetchTemplateIndex(indexUrl);
-    }
+    const probeResult = await probeRegistryIndex(
+      `${registry.rawBaseUrl}/index.json`,
+      registry,
+    );
+    const templates = probeResult.templates;
+    registryBackend = probeResult.backend;
     clearInterval(ticker);
     // Clear the loading line
     process.stdout.write("\r\x1b[2K");
     fetchedTemplates = templates;
 
-    if (templates.length === 0 && registry && registryProbeNotFound) {
+    if (templates.length === 0 && probeResult.isNotFound) {
       // Custom registry: confirmed no index.json — will try direct download later
       console.log(
         chalk.gray(
           "   No index.json found at registry. Will download as direct spec template.",
         ),
       );
-    } else if (templates.length === 0 && registry) {
+    } else if (templates.length === 0) {
       // Custom registry: transient error (not a 404) — abort, don't misclassify
       console.log(
         chalk.red(
-          `   ${registryProbeError?.message ?? "Could not reach registry. Check your connection and try again."}`,
+          `   ${probeResult.error?.message ?? "Could not reach registry. Check your connection and try again."}`,
         ),
       );
       return;
-    } else if (templates.length === 0) {
-      console.log(
-        chalk.gray(
-          "   Could not fetch templates (offline or server unavailable).",
-        ),
-      );
-      console.log(chalk.gray("   Using blank templates.\n"));
     }
 
     if (templates.length > 0) {
@@ -1578,168 +1586,35 @@ export async function init(options: InitOptions): Promise<void> {
           value: t.id,
         }));
 
-      const templateChoices = registry
-        ? specTemplates
-        : [
-            {
-              name: "from scratch (default)",
-              value: "blank",
-            },
-            ...specTemplates,
-            {
-              name: "custom (enter a registry source)",
-              value: "__custom__",
-            },
-          ];
-
-      // Loop to allow returning from custom source input back to the picker
-      let templatePicked = false;
-      while (templateChoices.length > 0 && !templatePicked) {
+      if (specTemplates.length > 0) {
         const templateAnswer = await inquirer.prompt<{ template: string }>([
           {
             type: "list",
             name: "template",
             message: "Select a spec template:",
-            choices: templateChoices,
-            default: registry ? undefined : "blank",
+            choices: specTemplates,
           },
         ]);
 
-        if (templateAnswer.template === "__custom__") {
-          // Prompt for custom registry source (empty → back to picker)
-          const customSource = await askInput(
-            "Enter registry source (e.g., gh:myorg/myrepo/specs), or press Enter to go back: ",
-          );
-          if (!customSource) {
-            continue; // Back to picker
-          }
-          try {
-            registry = parseRegistrySource(customSource);
-            registrySourceForConfig = customSource;
-            fetchedTemplates = []; // Reset so direct-download guard works correctly
-            // Probe index.json to detect marketplace vs direct download
-            const customIndexUrl = `${registry.rawBaseUrl}/index.json`;
-            console.log(
-              chalk.gray(
-                `   Checking for templates at ${registry.gigetSource}...`,
-              ),
-            );
-            const customProbe = await probeRegistryIndex(
-              customIndexUrl,
-              registry,
-            );
-            const customTemplates = customProbe.templates;
-            registryBackend = customProbe.backend;
-            if (customTemplates.length > 0) {
-              // Marketplace mode: show picker with custom templates
-              fetchedTemplates = customTemplates;
-              const customChoices = customTemplates
-                .filter((t) => t.type === "spec")
-                .map((t) => ({
-                  name: `${t.id} (${t.name})`,
-                  value: t.id,
-                }));
-              if (customChoices.length > 0) {
-                const customAnswer = await inquirer.prompt<{
-                  template: string;
-                }>([
-                  {
-                    type: "list",
-                    name: "template",
-                    message: "Select a spec template:",
-                    choices: customChoices,
-                  },
-                ]);
-                selectedTemplate = customAnswer.template;
-
-                // Check if spec directory already exists and ask what to do
-                const specDir = path.join(cwd, PATHS.SPEC);
-                if (
-                  fs.existsSync(specDir) &&
-                  !options.overwrite &&
-                  !options.append
-                ) {
-                  const actionAnswer = await inquirer.prompt<{
-                    action: TemplateStrategy;
-                  }>([
-                    {
-                      type: "list",
-                      name: "action",
-                      message: `Directory ${PATHS.SPEC} already exists. What do you want to do?`,
-                      choices: [
-                        { name: "Skip (keep existing)", value: "skip" },
-                        {
-                          name: "Overwrite (replace all)",
-                          value: "overwrite",
-                        },
-                        {
-                          name: "Append (add missing files only)",
-                          value: "append",
-                        },
-                      ],
-                      default: "skip",
-                    },
-                  ]);
-                  templateStrategy = actionAnswer.action;
-                }
-              }
-              templatePicked = true;
-            } else if (customProbe.isNotFound) {
-              // No index.json → direct download mode
-              templatePicked = true;
-            } else {
-              // Transient error (not 404) — loop back, don't misclassify
-              console.log(
-                chalk.yellow(
-                  `   ${customProbe.error?.message ?? "Could not reach registry. Try again or enter a different source."}`,
-                ),
-              );
-              registry = undefined; // Reset so we don't fall through to direct download
-              registrySourceForConfig = undefined;
-            }
-          } catch (error) {
-            console.log(
-              chalk.red(
-                error instanceof Error
-                  ? error.message
-                  : "Invalid registry source",
-              ),
-            );
-            // Loop back to picker
-          }
-        } else {
-          templatePicked = true;
-          if (templateAnswer.template !== "blank") {
-            selectedTemplate = templateAnswer.template;
-
-            // Check if spec directory already exists and ask what to do
-            const specDir = path.join(cwd, PATHS.SPEC);
-            if (
-              fs.existsSync(specDir) &&
-              !options.overwrite &&
-              !options.append
-            ) {
-              const actionAnswer = await inquirer.prompt<{
-                action: TemplateStrategy;
-              }>([
-                {
-                  type: "list",
-                  name: "action",
-                  message: `Directory ${PATHS.SPEC} already exists. What do you want to do?`,
-                  choices: [
-                    { name: "Skip (keep existing)", value: "skip" },
-                    { name: "Overwrite (replace all)", value: "overwrite" },
-                    {
-                      name: "Append (add missing files only)",
-                      value: "append",
-                    },
-                  ],
-                  default: "skip",
-                },
-              ]);
-              templateStrategy = actionAnswer.action;
-            }
-          }
+        selectedTemplate = templateAnswer.template;
+        const specDir = path.join(cwd, PATHS.SPEC);
+        if (fs.existsSync(specDir) && !options.overwrite && !options.append) {
+          const actionAnswer = await inquirer.prompt<{
+            action: TemplateStrategy;
+          }>([
+            {
+              type: "list",
+              name: "action",
+              message: `Directory ${PATHS.SPEC} already exists. What do you want to do?`,
+              choices: [
+                { name: "Skip (keep existing)", value: "skip" },
+                { name: "Overwrite (replace all)", value: "overwrite" },
+                { name: "Append (add missing files only)", value: "append" },
+              ],
+              default: "skip",
+            },
+          ]);
+          templateStrategy = actionAnswer.action;
         }
       }
     }
@@ -1931,6 +1806,7 @@ export async function init(options: InitOptions): Promise<void> {
     // Write version file for update tracking
     const versionPath = path.join(cwd, DIR_NAMES.WORKFLOW, ".version");
     fs.writeFileSync(versionPath, VERSION);
+    writeDistributionIdentity(cwd);
 
     // Configure selected tools by copying entire directories (dogfooding)
     for (const tool of tools) {

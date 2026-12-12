@@ -6,6 +6,9 @@ import path from "node:path";
 import {
   downloadRegistryDirect,
   downloadTemplateById,
+  downloadWithStrategy,
+  fetchTemplateIndex,
+  findTemplate,
   getInstallPath,
   normalizeRegistrySource,
   parseRegistrySource,
@@ -15,6 +18,56 @@ import {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("explicit template sources", () => {
+  it("does not fetch an index or resolve a template when no source is supplied", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchTemplateIndex()).toEqual([]);
+    expect(await findTemplate("custom")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches an explicitly supplied index URL", async () => {
+    const template = {
+      id: "custom",
+      type: "spec",
+      name: "Custom",
+      path: "specs/custom",
+    };
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ version: 1, templates: [template] })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const indexUrl = "https://templates.example.com/index.json";
+    expect(await findTemplate("custom", indexUrl)).toEqual(template);
+    expect(fetchMock).toHaveBeenCalledWith(indexUrl, expect.any(Object));
+  });
+
+  it("rejects downloads without a registry before creating or replacing files", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-source-"));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const destDir = path.join(tmpDir, "spec");
+      const result = await downloadTemplateById(tmpDir, "custom", "overwrite", {
+        id: "custom",
+        type: "spec",
+        name: "Custom",
+        path: "specs/custom",
+      });
+      expect(result.success).toBe(false);
+      expect(result.message).toContain("--registry");
+      await expect(
+        downloadWithStrategy("specs/custom", destDir, "overwrite"),
+      ).rejects.toThrow(/explicitly configured/);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fs.readdirSync(tmpDir)).toEqual([]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // =============================================================================
