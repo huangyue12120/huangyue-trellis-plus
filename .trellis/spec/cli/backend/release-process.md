@@ -39,6 +39,16 @@ new version unless the failed version has never been published.
 
 ## Required checks
 
+CI uses `ubuntu-24.04` for its minimum-version Python 3.9 compile check.
+Before changing the runner image, check that `actions/setup-python` supplies
+Python 3.9 for that image. Run `actionlint` on `ci.yml` and `publish.yml` when
+editing either workflow.
+
+The artifact job sets `RELEASE_DIRECTORY` to `$RUNNER_TEMP/release-artifacts`
+via `$GITHUB_ENV` before preparing or reusing assets. Subsequent shell steps
+read `$RELEASE_DIRECTORY`, and artifact upload reads `env.RELEASE_DIRECTORY`.
+The job-level `env` key cannot resolve `runner.temp`.
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
@@ -89,6 +99,25 @@ The manifest records the exact source commit, upstream baseline, recursive
 submodule commits, tool versions, lockfile digest, package identities,
 archive digests, and npm SHA-512 integrity values.
 
+### Pinned package-manager JSON compatibility
+
+- **Scope / trigger:** `prepare` downloads the pinned pnpm distribution with
+  `npm pack --ignore-scripts --json`; npm 12 changes the output shape.
+- **Signature:** `pinnedManagerPack(output, version)` returns the single
+  validated pack entry, without downloading or reading files itself.
+- **Contract:** accept the legacy one-entry array or an object whose sole
+  key is `pnpm`. Require `name: "pnpm"`, the exact recorded version,
+  `filename: "pnpm-<version>.tgz"`, and a SHA-512 base64 integrity string.
+- **Errors:** reject empty/multiple entries, wrong object keys, identities,
+  versions, paths, or malformed integrity; `prepare` separately compares
+  the declared integrity with the downloaded bytes.
+- **Cases:** `[entry]` and `{ pnpm: entry }` are valid for the same entry;
+  `{ other: entry }`, `[entry, entry]`, and traversal filenames are invalid.
+- **Tests:** the release regression suite exercises both output shapes,
+  malformed entries, and identity/version/path/integrity rejection.
+- **Wrong vs correct:** do not assume `output[0]` exists or bypass checks
+  when npm changes shape; normalize and validate before accessing the file.
+
 The workflow builds and validates once, packs once, and publishes the source
 and build-input assets on GitHub before npm publication. It then downloads
 the publicly served assets and verifies them again. A separate job in the
@@ -115,16 +144,15 @@ when rebuilding with the offline store.
 
 ## Fork version history
 
-The initial `0.2.0` is a proposed fork baseline, subject to the release gates.
+The initial `0.1.1` is a proposed fork baseline, subject to the release gates.
 The existing npm `0.1.0` prototype remains untouched and is not a Trellis
 installation that can be updated through upstream migration manifests.
 Old upstream migration manifests remain in the source for inherited
 compatibility; they do not establish that those versions were published by
 this fork.
 Product manifests live in `src/migrations/product-manifests/` and carry the
-product CLI identity in `distribution`. The continuity gate checks only
-versions on the product's `0.2.0` release line and later; older AgentMemory
-prototypes and retained upstream manifests cannot satisfy that contract.
+product CLI identity in `distribution`. The continuity gate requires a
+product manifest for each published version from stable `0.1.1` onward.
 
 Before a later release, maintain both package versions together and create
 the fork's migration manifest deliberately. Check npm history against this

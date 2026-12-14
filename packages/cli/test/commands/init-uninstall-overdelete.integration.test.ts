@@ -203,6 +203,85 @@ describe("init + uninstall: manifest accuracy + homedir guard", () => {
     expect(fs.existsSync(agentsPath)).toBe(false);
   });
 
+  it.each([
+    { mode: "force", options: { force: true } },
+    { mode: "skip-existing", options: { skipExisting: true } },
+  ])("#R1.8 repeated init --$mode retains ownership through update and uninstall", async ({ options }) => {
+    const agentsPath = path.join(tmpDir, "AGENTS.md");
+    fs.writeFileSync(agentsPath, agentsMdContent);
+    await init({ yes: true, codex: true, force: true });
+    const originalHashes = loadHashes(tmpDir);
+    expect(originalHashes).toHaveProperty(".codex/hooks/agent-memory.py");
+    expect(originalHashes).not.toHaveProperty("AGENTS.md");
+
+    const hooksPath = path.join(tmpDir, ".codex/hooks.json");
+    const hooks = JSON.parse(fs.readFileSync(hooksPath, "utf-8")) as {
+      custom?: string;
+      hooks: Record<
+        string,
+        { matcher?: string; hooks: { type: string; command: string }[] }[]
+      >;
+    };
+    const userGroup = {
+      matcher: "user-matcher",
+      hooks: [{ type: "command", command: "echo user-hook" }],
+    };
+    hooks.custom = "user-owned";
+    hooks.hooks.SessionStart.push(userGroup);
+    fs.writeFileSync(hooksPath, JSON.stringify(hooks));
+
+    const preserved = new Map([
+      [".trellis/tasks/user-task/prd.md", "user requirements\n"],
+      [".trellis/spec/user.md", "user convention\n"],
+      [".trellis/workspace/user/journal.md", "user journal\n"],
+      [".agent-memory/events.jsonl", '{"kind":"user-note"}\n'],
+      [
+        ".trellis/project.json",
+        fs.readFileSync(path.join(tmpDir, ".trellis/project.json"), "utf-8"),
+      ],
+      [
+        ".codex/agent-memory.json",
+        fs.readFileSync(path.join(tmpDir, ".codex/agent-memory.json"), "utf-8"),
+      ],
+    ]);
+    for (const [relativePath, content] of preserved) {
+      const target = path.join(tmpDir, relativePath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    }
+
+    await init({ yes: true, codex: true, ...options });
+
+    const repeatedHashes = loadHashes(tmpDir);
+    for (const [relativePath, hash] of Object.entries(originalHashes)) {
+      if (!relativePath.startsWith(".trellis/")) {
+        expect(repeatedHashes[relativePath], relativePath).toBe(hash);
+      }
+    }
+    expect(repeatedHashes).not.toHaveProperty("AGENTS.md");
+    await update({ force: true });
+    expect(loadHashes(tmpDir)).toHaveProperty(".codex/hooks/agent-memory.py");
+    await uninstall({ yes: true });
+
+    expect(
+      fs.existsSync(path.join(tmpDir, ".trellis/scripts/agent_memory")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".codex/hooks/agent-memory.py")),
+    ).toBe(false);
+    for (const [relativePath, content] of preserved) {
+      expect(fs.readFileSync(path.join(tmpDir, relativePath), "utf-8")).toBe(
+        content,
+      );
+    }
+    const remainingHooks = JSON.parse(
+      fs.readFileSync(hooksPath, "utf-8"),
+    ) as typeof hooks;
+    expect(remainingHooks.custom).toBe("user-owned");
+    expect(remainingHooks.hooks.SessionStart).toEqual([userGroup]);
+    expect(fs.readFileSync(hooksPath, "utf-8")).not.toContain("agent-memory.py");
+  });
+
   // ----- R3: poisoned-manifest self-heal -----
 
   it("#R3.1 update silently prunes orphan manifest entries", async () => {

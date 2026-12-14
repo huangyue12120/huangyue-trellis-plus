@@ -1845,7 +1845,10 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   // Initialize template hashes for modification tracking
-  const hashedCount = initializeHashes(cwd, { trackedPaths: writtenPaths });
+  const hashedCount = initializeHashes(cwd, {
+    trackedPaths: writtenPaths,
+    merge: !isFirstInit,
+  });
   if (useRemoteTemplate) {
     const specFilesToHash = new Map<string, string>();
     for (const relativePath of collectSpecPaths(cwd)) {

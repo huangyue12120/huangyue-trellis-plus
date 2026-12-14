@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isProductVersion, PACKAGE_NAME } from "./product-release-line.js";
+import { isProductVersion, PACKAGE_NAME, PRODUCT_BASELINE_VERSION } from "./product-release-line.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MANIFESTS_DIR = path.join(__dirname, "../src/migrations/product-manifests");
@@ -54,7 +54,7 @@ function main() {
       "Published product migration manifests are missing:\n" +
       missing.map((version) => `  - src/migrations/product-manifests/${version}.json`).join("\n") +
       "\nRestore the exact published product manifests or issue a new version. " +
-      "Upstream manifests and pre-0.2.0 AgentMemory prototypes cannot satisfy this gate.",
+      `Use the product migration history beginning at ${PRODUCT_BASELINE_VERSION}.`,
     );
   }
   const currentVersion = JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8")).version;
@@ -64,7 +64,7 @@ function main() {
   console.log(
     `Manifest continuity OK: ${localVersions.size} product manifests, ` +
     `${productVersions.length} published product versions; ` +
-    `${npmVersions.length - productVersions.length} pre-0.2.0 prototype versions excluded.`,
+    `${npmVersions.length - productVersions.length} pre-${PRODUCT_BASELINE_VERSION} prototype versions excluded.`,
   );
 }
 

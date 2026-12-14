@@ -9,7 +9,7 @@
 
 ## 当前状态
 
-`0.2.0` 是尚未发布的 fork 基线。此前 `0.1.0` 原型只提供
+`0.1.1` 是尚未发布的 fork 基线。此前 `0.1.0` 原型只提供
 `agent-memory` 命令，不包含完整 `trellis init`。
 
 当前源码已接入 Codex 初始化模板、本地事件账本、显式任务归属、检查点与有限长度
@@ -22,7 +22,7 @@ Herdr MCP/plugin adapter 尚待实现与验收。
 以下命令仅适用于完成发行门禁并实际发布后的版本：
 
 ```sh
-npm install -g @huangyue12120/huangyue-trellis-plus@0.2.0
+npm install -g @huangyue12120/huangyue-trellis-plus@0.1.1
 trellis --version
 cd your-project
 trellis init --codex -u your-name
