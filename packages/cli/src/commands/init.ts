@@ -11,6 +11,7 @@ import {
   resolveCliFlag,
   configurePlatform,
   getConfiguredPlatforms,
+  collectPlatformTemplates,
   getPlatformsWithPythonHooks,
 } from "../configurators/index.js";
 import {
@@ -28,6 +29,7 @@ import { agentsMdContent } from "../templates/markdown/index.js";
 import { getAllScripts } from "../templates/trellis/index.js";
 import {
   setWriteMode,
+  getWriteMode,
   startRecordingWrites,
   stopRecordingWrites,
   writeFile,
@@ -889,6 +891,62 @@ async function handleReinit(
         const platformId = resolveCliFlag(tool as CliFlag);
         if (platformId) {
           if (configuredPlatforms.has(platformId)) {
+            const previousWriteMode = getWriteMode();
+            setWriteMode("skip");
+            try {
+              await configurePlatform(platformId, cwd, {
+                withStatusline: options.withStatusline,
+              });
+            } finally {
+              setWriteMode(previousWriteMode);
+            }
+
+            if (platformId === "codex") {
+              const templates = collectPlatformTemplates(platformId);
+              const hookTemplate = templates?.get(".codex/hooks.json");
+              const hookPath = path.join(cwd, ".codex/hooks.json");
+              if (hookTemplate && fs.existsSync(hookPath)) {
+                const existing = JSON.parse(
+                  fs.readFileSync(hookPath, "utf-8"),
+                ) as Record<string, unknown>;
+                const desired = JSON.parse(hookTemplate) as {
+                  hooks?: Record<string, unknown[]>;
+                };
+                const existingHooks =
+                  (existing.hooks as Record<string, unknown[]> | undefined) ??
+                  {};
+                let changed = false;
+                for (const [event, groups] of Object.entries(
+                  desired.hooks ?? {},
+                )) {
+                  const currentGroups = existingHooks[event] ?? [];
+                  for (const group of groups) {
+                    if (
+                      !currentGroups.some(
+                        (current) =>
+                          JSON.stringify(current) === JSON.stringify(group),
+                      )
+                    ) {
+                      currentGroups.push(group);
+                      changed = true;
+                    }
+                  }
+                  existingHooks[event] = currentGroups;
+                }
+                if (changed) {
+                  const previousMode = getWriteMode();
+                  setWriteMode("force");
+                  try {
+                    await writeFile(
+                      hookPath,
+                      `${JSON.stringify({ ...existing, hooks: existingHooks }, null, 2)}\n`,
+                    );
+                  } finally {
+                    setWriteMode(previousMode);
+                  }
+                }
+              }
+            }
             console.log(
               chalk.gray(
                 `  ○ ${AI_TOOLS[platformId].name} already configured, skipping`,
