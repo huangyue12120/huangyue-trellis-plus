@@ -282,6 +282,29 @@ describe("init + uninstall: manifest accuracy + homedir guard", () => {
     expect(fs.readFileSync(hooksPath, "utf-8")).not.toContain("agent-memory.py");
   });
 
+  it("ordinary init after uninstall restores missing runtime scripts", async () => {
+    await init({ yes: true, codex: true, force: true, user: "alice" });
+    const memoryRuntime = path.join(
+      tmpDir,
+      ".trellis/scripts/agent_memory/__init__.py",
+    );
+    const userTask = path.join(tmpDir, ".trellis/tasks/user-task/prd.md");
+    fs.mkdirSync(path.dirname(userTask), { recursive: true });
+    fs.writeFileSync(userTask, "preserve this task\n");
+
+    await uninstall({ yes: true });
+    expect(fs.existsSync(memoryRuntime)).toBe(false);
+    expect(fs.readFileSync(userTask, "utf-8")).toBe("preserve this task\n");
+
+    await init({ yes: true, codex: true, user: "alice" });
+
+    expect(fs.existsSync(memoryRuntime)).toBe(true);
+    expect(loadHashes(tmpDir)).toHaveProperty(
+      ".trellis/scripts/agent_memory/__init__.py",
+    );
+    expect(fs.readFileSync(userTask, "utf-8")).toBe("preserve this task\n");
+  });
+
   // ----- R3: poisoned-manifest self-heal -----
 
   it("#R3.1 update silently prunes orphan manifest entries", async () => {

@@ -25,6 +25,7 @@ import {
   writeDistributionIdentity,
 } from "../utils/distribution.js";
 import { agentsMdContent } from "../templates/markdown/index.js";
+import { getAllScripts } from "../templates/trellis/index.js";
 import {
   setWriteMode,
   startRecordingWrites,
@@ -876,6 +877,14 @@ async function handleReinit(
 
     const reinitWritten = startRecordingWrites(cwd);
     try {
+      for (const [scriptPath, content] of getAllScripts()) {
+        const targetPath = path.join(cwd, PATHS.SCRIPTS, scriptPath);
+        if (!fs.existsSync(targetPath)) {
+          fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+          await writeFile(targetPath, content, { executable: true });
+        }
+      }
+
       for (const tool of platformsToAdd) {
         const platformId = resolveCliFlag(tool as CliFlag);
         if (platformId) {
