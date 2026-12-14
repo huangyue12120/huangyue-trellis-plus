@@ -14,7 +14,7 @@ licenses remain applicable.
 
 ## Distribution status
 
-The proposed `0.2.0` fork baseline is under development and has not been
+The proposed `0.1.1` fork baseline is under development and has not been
 released. The earlier `0.1.0` prototype provided only `agent-memory`; it did not
 provide this fork's `trellis init` workflow. Do not treat a successful install
 of the prototype as installation of the complete product.
@@ -33,7 +33,7 @@ of the prototype as installation of the complete product.
 After the fork version has passed its release gates and is available on npm:
 
 ```sh
-npm install -g @huangyue12120/huangyue-trellis-plus@0.2.0
+npm install -g @huangyue12120/huangyue-trellis-plus@0.1.1
 trellis --version
 cd your-project
 trellis init --codex -u your-name

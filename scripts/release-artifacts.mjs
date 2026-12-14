@@ -208,6 +208,20 @@ function verifyPackageCorrespondence(expected, rebuilt) {
   ], { cwd: root, encoding: "utf8", stdio: "pipe" });
 }
 
+function pinnedManagerPack(output, version) {
+  const entries = Array.isArray(output) ? output :
+    output && typeof output === "object" ? Object.values(output) : [];
+  assert(entries.length === 1, "Expected one pinned pnpm distribution");
+  if (!Array.isArray(output)) {
+    assert(Object.keys(output)[0] === "pnpm", "Wrong pinned pnpm output key");
+  }
+  const entry = entries[0];
+  assert(entry?.name === "pnpm" && entry.version === version, "Wrong pinned pnpm identity or version");
+  assert(entry.filename === `pnpm-${version}.tgz`, "Wrong pinned pnpm filename");
+  assert(typeof entry.integrity === "string" && /^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity), "Invalid pinned pnpm integrity");
+  return entry;
+}
+
 function prepare(directory) {
   const metadata = packages();
   const version = metadata.cli.version;
@@ -236,16 +250,15 @@ function prepare(directory) {
     fs.copyFileSync(path.join(source, "pnpm-lock.yaml"), path.join(inputs, "pnpm-lock.yaml"));
     fs.copyFileSync(path.join(source, "package.json"), path.join(inputs, "package.json"));
     run("pnpm", ["fetch", "--frozen-lockfile", "--ignore-scripts", "--store-dir", path.join(inputs, "pnpm-store")], inputs);
-    const managerPack = JSON.parse(run("npm", [
+    const managerPack = pinnedManagerPack(JSON.parse(run("npm", [
       "pack", `pnpm@${toolVersions.pnpm}`, "--ignore-scripts", "--json",
       "--pack-destination", inputs, "--registry=https://registry.npmjs.org/",
-    ]));
-    assert(managerPack.length === 1, "Expected one pinned pnpm distribution");
+    ])), toolVersions.pnpm);
     const packageManager = {
-      filename: managerPack[0].filename,
-      integrity: integrity(path.join(inputs, managerPack[0].filename)),
+      filename: managerPack.filename,
+      integrity: integrity(path.join(inputs, managerPack.filename)),
     };
-    assert(packageManager.integrity === managerPack[0].integrity, "Pinned pnpm distribution integrity mismatch");
+    assert(packageManager.integrity === managerPack.integrity, "Pinned pnpm distribution integrity mismatch");
     fs.writeFileSync(path.join(inputs, "toolchain.json"), JSON.stringify(toolVersions, null, 2) + "\n");
     for (const key of Object.keys(names)) {
       run("pnpm", ["pack", "--pack-destination", directory], path.join(root, "packages", key));
@@ -487,7 +500,7 @@ function publish(directory) {
   }
 }
 
-export { archiveTree, extractArchive, rebuild, requireSubmoduleLicenses, verify, verifyBuildInputs, verifyPackage, verifyPackageCorrespondence, verifyReleaseMetadata, verifyReleaseRecord, verifySourceTree };
+export { archiveTree, extractArchive, pinnedManagerPack, rebuild, requireSubmoduleLicenses, verify, verifyBuildInputs, verifyPackage, verifyPackageCorrespondence, verifyReleaseMetadata, verifyReleaseRecord, verifySourceTree };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const [command, requestedDirectory, metadataFile] = process.argv.slice(2);

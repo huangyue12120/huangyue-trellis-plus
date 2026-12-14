@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   archiveTree,
   extractArchive,
+  pinnedManagerPack,
   requireSubmoduleLicenses,
   verifyBuildInputs,
   verifyPackage,
@@ -21,6 +22,31 @@ import { isProductVersion } from "../packages/cli/scripts/product-release-line.j
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const coreName = "@huangyue12120/huangyue-trellis-plus-core";
 const cliName = "@huangyue12120/huangyue-trellis-plus";
+
+test("pinned pnpm accepts legacy arrays and npm 12 keyed objects", () => {
+  const entry = {
+    name: "pnpm", version: "10.32.1", filename: "pnpm-10.32.1.tgz",
+    integrity: `sha512-${createHash("sha512").update("fixture").digest("base64")}`,
+  };
+  for (const output of [[entry], { pnpm: entry }]) {
+    assert.deepEqual(pinnedManagerPack(output, entry.version), entry);
+  }
+  for (const output of [null, false, "pnpm", [], {}, [entry, entry], { pnpm: entry, other: entry }]) {
+    assert.throws(() => pinnedManagerPack(output, entry.version), /Expected one pinned pnpm distribution/);
+  }
+  assert.throws(() => pinnedManagerPack({ other: entry }, entry.version), /output key/);
+  for (const changes of [
+    { name: "other" }, { version: "10.32.0" }, { filename: "../pnpm-10.32.1.tgz" },
+    { filename: "/tmp/pnpm-10.32.1.tgz" }, { integrity: "sha512-invalid" }, { integrity: null },
+  ]) {
+    for (const output of [[{ ...entry, ...changes }], { pnpm: { ...entry, ...changes } }]) {
+      assert.throws(() => pinnedManagerPack(output, entry.version), /pinned pnpm/);
+    }
+  }
+  for (const output of [[null], { pnpm: null }]) {
+    assert.throws(() => pinnedManagerPack(output, entry.version), /identity or version/);
+  }
+});
 
 function tarball(context, changes = {}, omitted = []) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "htp-package-test-"));
@@ -312,9 +338,9 @@ test("release reuse requires a public matching tag, repository, assets, and size
   }), /Wrong public release asset/);
 });
 
-test("product migration history starts with the 0.2 release line and excludes prototypes", () => {
-  for (const version of ["0.0.0-stage", "0.1.0", "0.1.99"]) assert.equal(isProductVersion(version), false);
-  for (const version of ["0.2.0", "0.2.1-beta.0", "0.3.0", "1.0.0"]) assert.equal(isProductVersion(version), true);
+test("product migration history starts at stable 0.1.1 and excludes prototypes", () => {
+  for (const version of ["0.0.0-stage", "0.1.0", "0.1.1-rc.0"]) assert.equal(isProductVersion(version), false);
+  for (const version of ["0.1.1", "0.1.1+build", "0.1.2-beta.0", "0.1.99", "0.2.0", "1.0.0"]) assert.equal(isProductVersion(version), true);
   for (const version of ["invalid", "../0.2.0", "0.2.0-01", null]) assert.throws(() => isProductVersion(version), /Invalid npm version/);
 });
 
@@ -330,14 +356,14 @@ test("continuity excludes prototype history and cannot substitute upstream manif
     fs.mkdirSync(directory, { recursive: true });
   }
   fs.writeFileSync(path.join(temporary, "package.json"), '{"type":"module"}');
-  fs.writeFileSync(path.join(cli, "package.json"), '{"version":"0.2.0"}');
+  fs.writeFileSync(path.join(cli, "package.json"), '{"version":"0.1.1"}');
   for (const filename of ["check-manifest-continuity.js", "product-release-line.js"]) {
     fs.copyFileSync(path.join(root, "packages/cli/scripts", filename), path.join(scripts, filename));
   }
   fs.writeFileSync(path.join(bin, "npm"), "#!/usr/bin/env node\nprocess.stdout.write(process.env.HUANGYUE_TEST_NPM_VERSIONS);\n", { mode: 0o755 });
-  const baseline = { distribution: cliName, version: "0.2.0", migrations: [] };
-  fs.writeFileSync(path.join(productManifests, "0.2.0.json"), JSON.stringify(baseline));
-  fs.writeFileSync(path.join(upstreamManifests, "0.2.1.json"), '{"version":"0.2.1","migrations":[]}');
+  const baseline = { distribution: cliName, version: "0.1.1", migrations: [] };
+  fs.writeFileSync(path.join(productManifests, "0.1.1.json"), JSON.stringify(baseline));
+  fs.writeFileSync(path.join(upstreamManifests, "0.1.2.json"), '{"version":"0.1.2","migrations":[]}');
   const invoke = (versions) => spawnSync(process.execPath, [path.join(scripts, "check-manifest-continuity.js")], {
     encoding: "utf8",
     env: {
@@ -348,10 +374,46 @@ test("continuity excludes prototype history and cannot substitute upstream manif
   });
   const prototypes = invoke(["0.0.0-stage", "0.1.0"]);
   assert.equal(prototypes.status, 0, prototypes.stderr);
-  assert.match(prototypes.stdout, /2 pre-0.2.0 prototype versions excluded/);
-  const missingProduct = invoke(["0.1.0", "0.2.0", "0.2.1"]);
+  assert.match(prototypes.stdout, /0 published product versions; 2 pre-0\.1\.1 prototype versions excluded/);
+  const publishedBaseline = invoke(["0.1.0", "0.1.1"]);
+  assert.equal(publishedBaseline.status, 0, publishedBaseline.stderr);
+  assert.match(publishedBaseline.stdout, /1 published product versions/);
+  const missingProduct = invoke(["0.1.0", "0.1.1", "0.1.2"]);
   assert.notEqual(missingProduct.status, 0);
-  assert.match(missingProduct.stderr, /product-manifests\/0.2.1.json/);
-  fs.writeFileSync(path.join(productManifests, "0.2.0.json"), JSON.stringify({ ...baseline, distribution: "@mindfoldhq/trellis" }));
+  assert.match(missingProduct.stderr, /product-manifests\/0\.1\.2\.json/);
+  fs.writeFileSync(path.join(productManifests, "0.1.1.json"), JSON.stringify({ ...baseline, distribution: "@mindfoldhq/trellis" }));
   assert.match(invoke([]).stderr, /Invalid product migration manifest/);
+});
+
+test("manifest creation accepts the baseline and rejects earlier or published versions", (context) => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "htp-create-manifest-"));
+  context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+  const scripts = path.join(temporary, "scripts");
+  const manifests = path.join(temporary, "src/migrations/product-manifests");
+  const bin = path.join(temporary, "bin");
+  for (const directory of [scripts, manifests, bin]) fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(temporary, "package.json"), '{"type":"module","version":"0.1.1"}');
+  for (const filename of ["create-manifest.js", "product-release-line.js"]) {
+    fs.copyFileSync(path.join(root, "packages/cli/scripts", filename), path.join(scripts, filename));
+  }
+  fs.writeFileSync(path.join(bin, "npm"), "#!/usr/bin/env node\nprocess.stdout.write(process.env.HUANGYUE_TEST_NPM_VERSION);\n", { mode: 0o755 });
+  const invoke = (version, publishedVersion = "") => spawnSync(process.execPath, [path.join(scripts, "create-manifest.js"), "--stdin"], {
+    input: JSON.stringify({ version, description: "Test release", changelog: "Test release", force: true }),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      HUANGYUE_TEST_NPM_VERSION: publishedVersion,
+    },
+  });
+  const prototype = invoke("0.1.0");
+  assert.equal(prototype.status, 1, prototype.stderr);
+  assert.match(prototype.stderr, /product migration chain starts at 0\.1\.1/);
+  assert.equal(fs.existsSync(path.join(manifests, "0.1.0.json")), false);
+  const baseline = invoke("0.1.1");
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(manifests, "0.1.1.json"), "utf8")).distribution, cliName);
+  const published = invoke("0.1.1", "0.1.1");
+  assert.equal(published.status, 1, published.stderr);
+  assert.match(published.stderr, /Version 0\.1\.1 is already published/);
 });

@@ -41,7 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { isProductVersion, PACKAGE_NAME } from "./product-release-line.js";
+import { isProductVersion, PACKAGE_NAME, PRODUCT_BASELINE_VERSION } from "./product-release-line.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MANIFESTS_DIR = path.join(__dirname, "../src/migrations/product-manifests");
@@ -70,7 +70,7 @@ function versionOnNpm(version) {
  */
 function guardAgainstPublishedManifest(version, manifestPath, allowOverwrite) {
   if (!isProductVersion(version)) {
-    throw new Error("The product migration chain starts at 0.2.0; prototype history cannot be rewritten.");
+    throw new Error(`The product migration chain starts at ${PRODUCT_BASELINE_VERSION}. Prototype history is immutable.`);
   }
   const exists = fs.existsSync(manifestPath);
   const onNpm = versionOnNpm(version);
@@ -281,7 +281,7 @@ async function main() {
     // Get version
     const version = await askQuestion(rl, "Version", suggestedVersion);
     if (!isProductVersion(version)) {
-      throw new Error("The product migration chain starts at 0.2.0.");
+      throw new Error(`The product migration chain starts at ${PRODUCT_BASELINE_VERSION}.`);
     }
 
     // Check if manifest already exists (local) or is already on npm.
@@ -377,4 +377,7 @@ async function main() {
   }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
