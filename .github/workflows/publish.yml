@@ -53,7 +53,7 @@ jobs:
             gh release download "$GITHUB_REF_NAME" --dir "$RELEASE_DIRECTORY"
             node scripts/release-artifacts.mjs verify-release "$RELEASE_DIRECTORY" "$RUNNER_TEMP/release.json"
             echo "reused=true" >> "$GITHUB_OUTPUT"
-          elif rg -q 'HTTP 404' "$RUNNER_TEMP/release-error"; then
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/release-error"; then
             echo "reused=false" >> "$GITHUB_OUTPUT"
           else
             cat "$RUNNER_TEMP/release-error"

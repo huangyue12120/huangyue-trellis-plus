@@ -288,21 +288,46 @@ describe("init + uninstall: manifest accuracy + homedir guard", () => {
       tmpDir,
       ".trellis/scripts/agent_memory/__init__.py",
     );
+    const codexHook = path.join(tmpDir, ".codex/hooks/agent-memory.py");
+    const hooksPath = path.join(tmpDir, ".codex/hooks.json");
     const userTask = path.join(tmpDir, ".trellis/tasks/user-task/prd.md");
     fs.mkdirSync(path.dirname(userTask), { recursive: true });
     fs.writeFileSync(userTask, "preserve this task\n");
+    const userHooks = JSON.parse(fs.readFileSync(hooksPath, "utf-8")) as {
+      hooks: Record<string, unknown[]>;
+      custom?: string;
+    };
+    userHooks.custom = "user-owned";
+    userHooks.hooks.SessionStart = [
+      ...(userHooks.hooks.SessionStart ?? []),
+      { matcher: "user", hooks: [{ type: "command", command: "user-hook" }] },
+    ];
+    fs.writeFileSync(hooksPath, `${JSON.stringify(userHooks, null, 2)}\n`);
 
     await uninstall({ yes: true });
     expect(fs.existsSync(memoryRuntime)).toBe(false);
+    expect(fs.existsSync(codexHook)).toBe(false);
     expect(fs.readFileSync(userTask, "utf-8")).toBe("preserve this task\n");
 
     await init({ yes: true, codex: true, user: "alice" });
 
     expect(fs.existsSync(memoryRuntime)).toBe(true);
+    expect(fs.existsSync(codexHook)).toBe(true);
     expect(loadHashes(tmpDir)).toHaveProperty(
       ".trellis/scripts/agent_memory/__init__.py",
     );
+    expect(loadHashes(tmpDir)).toHaveProperty(".codex/hooks/agent-memory.py");
     expect(fs.readFileSync(userTask, "utf-8")).toBe("preserve this task\n");
+    const restoredHooks = JSON.parse(fs.readFileSync(hooksPath, "utf-8")) as {
+      hooks: Record<string, unknown[]>;
+      custom?: string;
+    };
+    expect(restoredHooks.custom).toBe("user-owned");
+    expect(restoredHooks.hooks.SessionStart).toContainEqual({
+      matcher: "user",
+      hooks: [{ type: "command", command: "user-hook" }],
+    });
+    expect(JSON.stringify(restoredHooks.hooks)).toContain("agent-memory.py");
   });
 
   // ----- R3: poisoned-manifest self-heal -----
