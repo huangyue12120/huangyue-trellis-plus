@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping
 
+from .contracts import CaptureReceipt, EventEnvelope, ScopeBinding, SourceRef, codex_manifest
 from .store import Checkpoint, EventScope, MemoryEvent, MemoryStore, StoreError
 
 HOOK_KINDS = {
@@ -117,6 +118,19 @@ class RecoveryView:
             f"event_ref: {_json({'event_id': event.event_id, 'kind': event.kind, 'cursor': event.store_sequence})}"
             for event in self.recent_events
         )
+        for event in self.recent_events:
+            from .contracts import EventEnvelope
+
+            envelope = EventEnvelope.from_payload(event.payload)
+            if envelope is None:
+                continue
+            evidence = {
+                "event_id": event.event_id,
+                "binding": envelope.binding.to_record(),
+                "source": envelope.source.to_record(),
+                "coverage": envelope.coverage.to_record(),
+            }
+            optional.append(f"envelope_evidence: {_json(evidence)}")
         rendered = required
         skipped = False
         for line in optional:
@@ -141,11 +155,51 @@ class CodexTrellisAdapter:
             raise StoreError(f"unsupported capture source: {source}")
         if not isinstance(payload, Mapping):
             raise StoreError("capture payload must be an object")
-        return self.store.append_event(MemoryEvent(
-            scope=self.scope, kind=kind, idempotency_key=idempotency_key,
-            payload=dict(payload), sequence=sequence, parent_agent_id=parent_agent_id,
-            source_adapter=source,
-        ))
+        receipt = self.capture_receipt(source=source, kind=kind, payload=payload,
+                                       idempotency_key=idempotency_key, sequence=sequence,
+                                       parent_agent_id=parent_agent_id)
+        return receipt.event
+
+    def capture_receipt(self, *, source: str, kind: str, payload: Mapping[str, Any],
+                        idempotency_key: str, sequence: int | None = None,
+                        parent_agent_id: str | None = None,
+                        source_ref: SourceRef | None = None,
+                        coverage: Any = None,
+                        correlation: Mapping[str, Any] | None = None) -> CaptureReceipt:
+        if source not in {"codex", "trellis", "manual"}:
+            raise StoreError(f"unsupported capture source: {source}")
+        if not isinstance(payload, Mapping):
+            raise StoreError("capture payload must be an object")
+        if source_ref is None:
+            source_ref = SourceRef(adapter_id=source, adapter_version="1", event_name=kind)
+        from .contracts import Coverage
+
+        if coverage is None:
+            coverage = Coverage()
+        if not isinstance(correlation, Mapping):
+            correlation = {}
+        try:
+            binding_status = "unassigned" if self.scope.task_id == "__unassigned__" else "confirmed"
+            envelope = EventEnvelope(
+                scope=self.scope,
+                binding=ScopeBinding(self.scope, 1, binding_status, source_ref),
+                source=source_ref,
+                kind=kind,
+                observation={"authority": "observation"},
+                correlation=dict(correlation),
+                coverage=coverage,
+                idempotency_key=idempotency_key,
+                payload=dict(payload),
+                source_sequence=sequence,
+                parent_agent_id=parent_agent_id,
+            )
+            return self.store.capture(envelope)
+        except (TypeError, ValueError) as error:
+            raise StoreError(str(error)) from error
+
+    @staticmethod
+    def platform_manifest() -> dict[str, Any]:
+        return codex_manifest().to_record()
 
     def record_capabilities(self, capabilities: AdapterCapabilities) -> tuple[MemoryEvent, ...]:
         return tuple(self.capture(
@@ -182,9 +236,15 @@ class CodexTrellisAdapter:
                 raise StoreError("tool hook requires tool_name, tool_use_id and tool_input")
             if name == "PostToolUse" and "tool_response" not in envelope:
                 raise StoreError("PostToolUse requires tool_response")
-        return self.capture(source="codex", kind=HOOK_KINDS[name],
-                            payload={"authority": "observation", "hook": dict(envelope)},
-                            idempotency_key=f"codex:{idempotency_key}", parent_agent_id=parent_agent_id)
+        source_ref = SourceRef(
+            adapter_id="codex", adapter_version="1", event_name=name,
+            native_event_id=envelope.get("event_id"), mode=envelope.get("mode"),
+        )
+        return self.capture_receipt(source="codex", kind=HOOK_KINDS[name],
+                                    payload={"authority": "observation", "hook": dict(envelope)},
+                                    idempotency_key=f"codex:{idempotency_key}", parent_agent_id=parent_agent_id,
+                                    source_ref=source_ref,
+                                    correlation={"native_event_id": envelope.get("event_id")} if envelope.get("event_id") else {}).event
 
     def capture_trellis_task(self, *, worktree_root: Path | str, task_path: Path | str) -> MemoryEvent:
         root = Path(worktree_root).resolve()
@@ -279,6 +339,20 @@ class CodexTrellisAdapter:
         checkpoint = self.store.load_checkpoint(source)
         all_events = self.store.read_events(source)
         events = self.store.read_events(source, after_cursor=after_cursor)
+        projected_events: list[MemoryEvent] = []
+        excluded_bindings: list[str] = []
+        for event in events:
+            from .contracts import EventEnvelope
+
+            envelope = EventEnvelope.from_payload(event.payload)
+            if envelope is None:
+                projected_events.append(event)
+                continue
+            expected_status = "unassigned" if source.task_id == "__unassigned__" else "confirmed"
+            if envelope.binding.status == expected_status:
+                projected_events.append(event)
+            else:
+                excluded_bindings.append(envelope.binding.status)
         gaps = ["hook_installation_and_coverage_not_verified", "semantic_projection_not_implemented"]
         if checkpoint is None:
             gaps.append("checkpoint_missing")
@@ -293,10 +367,24 @@ class CodexTrellisAdapter:
             if checkpoint.last_persisted_event_cursor < latest:
                 gaps.append("checkpoint_behind_events")
         gaps.extend(_json(dict(event.payload)) for event in all_events if event.kind == "gap")
+        for event in all_events:
+            from .contracts import EventEnvelope
+
+            envelope = EventEnvelope.from_payload(event.payload)
+            if envelope is None:
+                continue
+            gaps.extend(f"coverage:{gap}" for gap in envelope.coverage.gaps)
+            if envelope.coverage.truncated:
+                gaps.append("coverage:truncated")
+            if envelope.coverage.original_available is False:
+                gaps.append("coverage:original_unavailable")
+            if envelope.coverage.ordering == "unknown":
+                gaps.append("coverage:ordering_unknown")
+        gaps.extend(f"binding_not_projected:{status}" for status in excluded_bindings)
         gaps.extend("storage_recovery_unscoped:" + _json(item) for item in self.store.recovery_gaps())
         if any(event.kind == "deletion_marker" for event in all_events):
             gaps.append("deleted_evidence")
-        return RecoveryView(self.scope, checkpoint, tuple(events[-recent_limit:] if recent_limit else ()), tuple(dict.fromkeys(gaps)), source)
+        return RecoveryView(self.scope, checkpoint, tuple(projected_events[-recent_limit:] if recent_limit else ()), tuple(dict.fromkeys(gaps)), source)
 
     def handle_hook(self, envelope: Mapping[str, Any], *, idempotency_key: str,
                     worktree_root: Path | str, source_scope: EventScope | None = None,

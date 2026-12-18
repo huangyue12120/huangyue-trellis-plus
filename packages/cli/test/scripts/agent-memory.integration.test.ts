@@ -123,4 +123,189 @@ module._sync_directory(store.root)
     }
     expect(fs.existsSync(path.join(tmpDir, ".agent-memory"))).toBe(false);
   });
+
+  it("#3 neutral envelope round-trips, captures once, preserves v1 events and rejects conflicts", () => {
+    runPython(`
+import json
+import sys
+from pathlib import Path
+from agent_memory import EventEnvelope, EventScope, MemoryStore, ScopeBinding, SourceRef, StoreError
+
+scope = EventScope("project", "worktree", "task", "session", "agent", "run")
+source = SourceRef("codex", "1", event_name="UserPromptSubmit", native_event_id="host-1")
+envelope = EventEnvelope(scope, ScopeBinding(scope, 3, "confirmed", source), source,
+                         "user_message", observation={"authority": "observation"},
+                         correlation={"turn": "turn-1"}, idempotency_key="key-1",
+                         payload={"hook": {"prompt": "hello"}})
+assert EventEnvelope.from_payload(envelope.to_payload()).to_payload() == envelope.to_payload()
+store = MemoryStore(Path(sys.argv[1]) / "store")
+first = store.capture(envelope)
+retry = EventEnvelope(scope, ScopeBinding(scope, 3, "confirmed", source), source,
+                      "user_message", observation={"authority": "observation"},
+                      correlation={"turn": "turn-1"}, idempotency_key="key-1",
+                      payload={"hook": {"prompt": "hello"}})
+second = store.capture(retry)
+assert first.status == "persisted" and second.status == "duplicate"
+assert first.event_id == second.event_id and len(store.read_events(scope)) == 1
+try:
+    conflict = EventEnvelope(scope, ScopeBinding(scope, 3, "confirmed", source), source,
+                             "user_message", idempotency_key="key-1", payload={"hook": {"prompt": "different"}})
+    store.capture(conflict)
+except StoreError:
+    pass
+else:
+    raise AssertionError("conflicting idempotency key was accepted")
+legacy = {"event_id":"legacy", "schema_version":1, "scope":scope.as_dict(),
+          "parent_agent_id":None, "source_adapter":"manual", "kind":"note",
+          "occurred_at":"2026-12-01T00:00:00Z", "captured_at":"2026-12-01T00:00:00Z",
+          "sequence":None, "store_sequence":2, "idempotency_key":"legacy-key",
+          "payload":{"text":"legacy"}, "payload_digest":""}
+import hashlib
+legacy["payload_digest"] = hashlib.sha256(b'{"text":"legacy"}').hexdigest()
+(store.events_path).open("a", encoding="utf-8").write(json.dumps(legacy) + "\\n")
+assert store.read_events(scope)[-1].payload["text"] == "legacy"
+assert EventEnvelope.from_payload({"legacy": True}) is None
+`);
+  });
+
+  it("#4 manifest is stable and keeps unobserved host behavior unknown", () => {
+    const result = spawnSync(PYTHON, ["-m", "agent_memory", "manifest"], {
+      encoding: "utf-8",
+      env: { ...process.env, PYTHONPATH: SCRIPTS },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const manifest = JSON.parse(result.stdout) as {
+      capabilities: Record<string, string>;
+      events: string[];
+      mode: string;
+    };
+    expect(manifest.events).toEqual([...manifest.events].sort());
+    expect(manifest.mode).toBe("unknown");
+    expect(manifest.capabilities.session_start).toBe("unknown");
+    expect(manifest.capabilities.codex_hooks).toBe("configured");
+  });
+
+  it("#5 source runtime and shipped template modules stay byte-equivalent", () => {
+    const source = path.resolve(__dirname, "../../../../.trellis/scripts/agent_memory");
+    for (const name of ["__init__.py", "__main__.py", "adapters.py", "contracts.py", "install.py", "runtime.py", "store.py"]) {
+      expect(fs.readFileSync(path.join(SCRIPTS, "agent_memory", name), "utf-8"))
+        .toBe(fs.readFileSync(path.join(source, name), "utf-8"));
+    }
+  });
+
+  it("#6 rejects malformed contracts and keeps unassigned coverage explicit", () => {
+    runPython(`
+from agent_memory import Coverage, EventEnvelope, EventScope, ScopeBinding, SourceRef
+
+scope = EventScope("project", "worktree", "__unassigned__", "session", "agent", "run")
+source = SourceRef("codex", "1", event_name="SessionStart")
+binding = ScopeBinding(scope, 2, "unassigned", source)
+envelope = EventEnvelope(scope, binding, source, "hook", coverage=Coverage(gaps=("missing-original",), ordering="unknown"), idempotency_key="late-1")
+assert envelope.to_payload()["_envelope"]["binding"]["status"] == "unassigned"
+assert envelope.to_payload()["_envelope"]["coverage"]["gaps"] == ["missing-original"]
+try:
+    ScopeBinding(scope, 0, "confirmed", source)
+except ValueError:
+    pass
+else:
+    raise AssertionError("zero binding revision was accepted")
+try:
+    EventEnvelope.from_payload({"_envelope": {"schema_version": 1}})
+except ValueError:
+    pass
+else:
+    raise AssertionError("malformed envelope was accepted")
+try:
+    Coverage(gaps=("",))
+except ValueError:
+    pass
+else:
+    raise AssertionError("empty coverage gap was accepted")
+`);
+  });
+
+  it("#7 marks key-only retries ambiguous and exposes coverage gaps in recovery", () => {
+    runPython(`
+from pathlib import Path
+from agent_memory import Coverage, EventEnvelope, EventScope, MemoryStore, ScopeBinding, SourceRef
+from agent_memory.adapters import CodexTrellisAdapter
+
+scope = EventScope("project", "worktree", "task", "session", "agent", "run")
+source = SourceRef("manual", "1", event_name="late-event")
+store = MemoryStore(Path(__import__("sys").argv[1]) / "store")
+adapter = CodexTrellisAdapter(store, scope)
+first = adapter.capture_receipt(
+    source="manual", kind="late-event", payload={"value": 1}, idempotency_key="key-only",
+    coverage=Coverage(gaps=("out-of-order",), ordering="source"),
+)
+retry = adapter.capture_receipt(
+    source="manual", kind="late-event", payload={"value": 1}, idempotency_key="key-only",
+    coverage=Coverage(gaps=("out-of-order",), ordering="source"),
+)
+assert first.quality == "ambiguous" and retry.status == "duplicate"
+assert retry.quality == "ambiguous"
+view = adapter.recovery_view()
+assert "coverage:out-of-order" in view.gaps
+assert "coverage:out-of-order" in view.render(max_chars=6000)
+
+conflict_source = SourceRef("manual", "1", event_name="conflict")
+conflict = EventEnvelope(scope, ScopeBinding(scope, 2, "conflict", conflict_source), conflict_source,
+                         "conflict", idempotency_key="conflict-key", payload={"value": 3})
+store.capture(conflict)
+bound_view = adapter.recovery_view()
+assert all(event.kind != "conflict" for event in bound_view.recent_events)
+assert "binding_not_projected:conflict" in bound_view.gaps
+
+native = SourceRef("codex", "1", event_name="hook", native_event_id="native-1")
+envelope = EventEnvelope(scope, ScopeBinding(scope, 1, "confirmed", native), native,
+                         "hook", idempotency_key="native-key", payload={"value": 2})
+assert store.capture(envelope).quality == "exact"
+`);
+  });
+
+  it("#8 surfaces coverage flags without explicit gap labels and validates deserialization", () => {
+    runPython(`
+from pathlib import Path
+import sys
+from agent_memory import Coverage, EventScope, MemoryStore, PlatformManifest, SourceRef
+from agent_memory.adapters import CodexTrellisAdapter
+from agent_memory.contracts import codex_manifest
+
+source = SourceRef("manual", "1")
+assert SourceRef.from_record(source.to_record()) == source
+manifest = codex_manifest().to_record()
+assert PlatformManifest.from_record(manifest).to_record() == manifest
+for invalid_source in ({"adapter_version": "1"}, {"adapter_id": "manual"}, {"adapter_id": 1, "adapter_version": "1"}):
+    try:
+        SourceRef.from_record(invalid_source)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid source was accepted")
+for invalid_os in (None, "", 1):
+    try:
+        PlatformManifest.from_record({**manifest, "os": invalid_os})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid manifest OS was accepted")
+
+scope = EventScope("project", "worktree", "task", "session", "agent", "run")
+adapter = CodexTrellisAdapter(MemoryStore(Path(sys.argv[1]) / "store"), scope)
+adapter.capture_receipt(
+    source="manual", kind="partial", payload={}, idempotency_key="partial",
+    coverage=Coverage(truncated=True, original_available=False, ordering="unknown"),
+)
+expected = {"coverage:truncated", "coverage:original_unavailable", "coverage:ordering_unknown"}
+view = adapter.recovery_view()
+assert expected.issubset(view.gaps), view.gaps
+assert all(gap in view.render(max_chars=6000) for gap in expected)
+
+complete_scope = EventScope("project", "worktree", "complete-task", "session", "agent", "run")
+complete = CodexTrellisAdapter(adapter.store, complete_scope)
+complete.capture_receipt(source="manual", kind="complete", payload={}, idempotency_key="complete",
+                         coverage=Coverage(original_available=True))
+assert expected.isdisjoint(complete.recovery_view().gaps)
+`);
+  });
 });

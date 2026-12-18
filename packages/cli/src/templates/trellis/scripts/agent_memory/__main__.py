@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse, json, sys
 from pathlib import Path
 from .adapters import AdapterCapabilities, CodexTrellisAdapter
+from .contracts import codex_manifest
 from .store import EventScope, MemoryStore, StoreError
 from .runtime import HookSettings, automatic_hook, doctor
 from .install import install
@@ -24,10 +25,13 @@ def main(argv: list[str] | None = None) -> int:
     diagnose = commands.add_parser("doctor"); diagnose.add_argument("--worktree-root", default="."); diagnose.add_argument("--session-id")
     setup = commands.add_parser("install"); setup.add_argument("--worktree-root", default="."); setup.add_argument("--project-id", required=True); setup.add_argument("--worktree-id", required=True)
     capabilities = commands.add_parser("capabilities"); capabilities.add_argument("--input", default="-")
+    commands.add_parser("manifest")
     snapshot = commands.add_parser("trellis"); snapshot.add_argument("--worktree-root", required=True); snapshot.add_argument("--task-path", required=True)
     recover = commands.add_parser("recover"); recover.add_argument("--source-scope"); recover.add_argument("--max-chars", type=int, default=6000); recover.add_argument("--recent-limit", type=int, default=12)
     hook = commands.add_parser("hook"); hook.add_argument("--input", default="-"); hook.add_argument("--key", required=True); hook.add_argument("--worktree-root", required=True); hook.add_argument("--source-scope"); hook.add_argument("--parent-agent-id"); hook.add_argument("--max-chars", type=int, default=6000)
     args = parser.parse_args(argv)
+    if args.command == "manifest":
+        print(json.dumps(codex_manifest().to_record(), ensure_ascii=True, sort_keys=True)); return 0
     if args.command not in {"auto-hook", "doctor", "install"} and (not args.store or not args.scope):
         parser.error("manual commands require --store and --scope")
     try:
@@ -40,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         if args.command == "capture":
-            event = adapter.capture(source="manual", kind=args.kind, payload=_document(args.input), idempotency_key=args.key); result = {"event_id": event.event_id, "cursor": event.store_sequence}
+            receipt = adapter.capture_receipt(source="manual", kind=args.kind, payload=_document(args.input), idempotency_key=args.key); result = receipt.to_record()
         elif args.command == "sync": result = adapter.sync_checkpoint().to_record()
         elif args.command == "checkpoint":
             fields = _document(args.input)

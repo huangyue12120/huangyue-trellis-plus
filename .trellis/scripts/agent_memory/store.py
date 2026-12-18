@@ -456,6 +456,71 @@ class MemoryStore:
             self._append_record(stored.to_record())
             return stored
 
+    def capture(self, envelope: Any) -> Any:
+        """Persist a neutral envelope without changing the v1 ledger schema."""
+        from .contracts import CaptureReceipt, EventEnvelope
+
+        if not isinstance(envelope, EventEnvelope):
+            raise StoreError("capture requires an EventEnvelope")
+        try:
+            event = MemoryEvent(
+                scope=envelope.scope,
+                kind=envelope.kind,
+                idempotency_key=envelope.idempotency_key,
+                payload=envelope.to_payload(),
+                event_id=envelope.event_id,
+                source_adapter=envelope.source.adapter_id,
+                parent_agent_id=envelope.parent_agent_id,
+                occurred_at=envelope.occurred_at,
+                sequence=envelope.source_sequence,
+            )
+        except (TypeError, ValueError) as error:
+            raise StoreError(f"invalid capture envelope: {error}") from error
+        with self._transaction():
+            existing_by_id = self._find_by_id(event.event_id)
+            existing_by_key = self._find_by_idempotency(event.scope, event.idempotency_key)
+            if existing_by_id is not None and existing_by_key is not None and existing_by_id.event_id != existing_by_key.event_id:
+                raise StoreError("event_id and idempotency key belong to different events")
+            if existing_by_id is not None:
+                if existing_by_id.scope != event.scope or existing_by_id.idempotency_key != event.idempotency_key:
+                    raise StoreError("event_id already belongs to a different event")
+                if not self._capture_payloads_are_equivalent(existing_by_id.payload, event.payload):
+                    raise StoreError("event_id already belongs to a different event")
+                return CaptureReceipt(
+                    "duplicate", existing_by_id,
+                    "exact" if envelope.source.native_event_id else "ambiguous",
+                )
+            existing = existing_by_id or existing_by_key
+            if existing_by_key is not None and existing_by_id is None:
+                if not self._capture_payloads_are_equivalent(existing_by_key.payload, event.payload):
+                    raise StoreError("idempotency key already belongs to a different event")
+                return CaptureReceipt(
+                    "duplicate", existing_by_key,
+                    "exact" if envelope.source.native_event_id else "ambiguous",
+                )
+            stored = self.append_event(event)
+            return CaptureReceipt(
+                "duplicate" if existing is not None else "persisted",
+                stored,
+                "exact" if envelope.source.native_event_id else "ambiguous",
+            )
+
+    @staticmethod
+    def _capture_payloads_are_equivalent(
+        existing: Mapping[str, Any], candidate: Mapping[str, Any]
+    ) -> bool:
+        def stable_payload(value: Mapping[str, Any]) -> dict[str, Any]:
+            result = dict(value)
+            metadata = result.get("_envelope")
+            if isinstance(metadata, Mapping):
+                metadata = dict(metadata)
+                metadata.pop("event_id", None)
+                metadata.pop("occurred_at", None)
+                result["_envelope"] = metadata
+            return result
+
+        return stable_payload(existing) == stable_payload(candidate)
+
     def read_events(
         self,
         scope: EventScope | None = None,

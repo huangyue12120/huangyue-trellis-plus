@@ -8,6 +8,15 @@ from .store import (
     StoreError,
 )
 from .adapters import AdapterCapabilities, CodexTrellisAdapter, RecoveryView
+from .contracts import (
+    CaptureReceipt,
+    Coverage,
+    EventEnvelope,
+    PlatformManifest,
+    ScopeBinding,
+    SourceRef,
+    codex_manifest,
+)
 
 __all__ = [
     "Checkpoint",
@@ -18,4 +27,11 @@ __all__ = [
     "AdapterCapabilities",
     "CodexTrellisAdapter",
     "RecoveryView",
+    "CaptureReceipt",
+    "Coverage",
+    "EventEnvelope",
+    "PlatformManifest",
+    "ScopeBinding",
+    "SourceRef",
+    "codex_manifest",
 ]
