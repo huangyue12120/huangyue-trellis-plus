@@ -239,6 +239,17 @@ Every behavior decision flows from "is this path in the manifest?":
 - Path in manifest, structured spec, scrub keeps content → write back trimmed content.
 - Path NOT in manifest → invisible to uninstall.
 
+Repeated initialization must preserve existing manifest ownership, including
+when `--force` or `--skip-existing` skips an identical template. The main init
+flow merges recorded writes into the existing manifest on reinitialization,
+as does the add-platform flow. Content equality alone does not establish
+ownership: a pre-existing identical file that Trellis never wrote stays
+untracked. Append writes likewise do not establish new ownership.
+The lifecycle regression in
+`test/commands/init-uninstall-overdelete.integration.test.ts` covers repeated
+force/skip initialization followed by update and uninstall, including mixed
+Codex hook configuration, retained project data, and removal of runtime hooks.
+
 The corollary: when adding a new platform/template that emits a structured config file, **you MUST** (a) add the path to `.template-hashes.json` (which happens automatically through `collectPlatformTemplates`) and (b) add a `StructuredFileSpec` row to `buildStructuredFileSpecs`. Forgetting (b) means uninstall will outright unlink the config file and take any user-added neighbors with it.
 
 ---

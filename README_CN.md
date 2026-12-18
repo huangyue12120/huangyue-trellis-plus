@@ -9,8 +9,9 @@
 
 ## 当前状态
 
-`0.2.0` 是尚未发布的 fork 基线。此前 `0.1.0` 原型只提供
-`agent-memory` 命令，不包含完整 `trellis init`。
+CLI 和 core `0.1.1` 已于 2026-12-18 发布，M1 发行验收完成。
+后续本地技能集成和记忆契约改动不属于该已发版本。此前 `0.1.0`
+原型只提供 `agent-memory` 命令，不包含完整 `trellis init`。
 
 当前源码已接入 Codex 初始化模板、本地事件账本、显式任务归属、检查点与有限长度
 恢复上下文。生成 Hook 配置仍不等于真实宿主已启用、审批或成功送达事件。
@@ -19,10 +20,10 @@ Herdr MCP/plugin adapter 尚待实现与验收。
 
 ## 安装与初始化
 
-以下命令仅适用于完成发行门禁并实际发布后的版本：
+从 npm 安装已发布的 fork 版本：
 
 ```sh
-npm install -g @huangyue12120/huangyue-trellis-plus@0.2.0
+npm install -g @huangyue12120/huangyue-trellis-plus@0.1.1
 trellis --version
 cd your-project
 trellis init --codex -u your-name

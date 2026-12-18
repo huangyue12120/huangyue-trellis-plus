@@ -12,7 +12,7 @@ Mindfold npm release.
 
 Significant fork modifications — 2026-12-12:
 The fork introduces product npm identities and a separate migration release
-line starting at 0.2.0, integrates task-memory installation with Trellis,
+line starting at 0.1.1, integrates task-memory installation with Trellis,
 and adds verified corresponding-source, offline build-input, and immutable
 tarball publication gates. Upstream version manifests remain historical
 inputs and do not describe this product's published versions.

@@ -49,6 +49,9 @@ import {
 
 const BUNDLED_SKILL_NAMES = [
   "trellis-channel",
+  "trellis-grill-with-docs",
+  "trellis-implement-spec",
+  "trellis-improve-codebase-architecture",
   "trellis-meta",
   "trellis-session-insight",
   "trellis-spec-bootstrap",

@@ -162,6 +162,30 @@ describe("init() integration", () => {
       fs.existsSync(
         path.join(
           tmpDir,
+          ".claude",
+          "skills",
+          "trellis-grill-with-docs",
+          "references",
+          "memory-boundary.md",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(
+          tmpDir,
+          ".claude",
+          "skills",
+          "trellis-grill-with-docs",
+          "references",
+          "planning-output.md",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(
+          tmpDir,
           ".cursor",
           "skills",
           "trellis-meta",
@@ -332,6 +356,15 @@ describe("init() integration", () => {
     );
     expect(trackedPaths).toContain(
       ".agents/skills/trellis-spec-bootstrap/references/spec-writing.md",
+    );
+    expect(trackedPaths).toContain(
+      ".agents/skills/trellis-grill-with-docs/SKILL.md",
+    );
+    expect(trackedPaths).toContain(
+      ".agents/skills/trellis-grill-with-docs/references/memory-boundary.md",
+    );
+    expect(trackedPaths).toContain(
+      ".agents/skills/trellis-grill-with-docs/references/planning-output.md",
     );
   });
 
@@ -1259,6 +1292,55 @@ describe("init() integration", () => {
     expect(prd).toContain(
       `${expectedPythonCmd} ./.trellis/scripts/task.py archive 00-bootstrap-guidelines`,
     );
+  });
+
+  it("includes a deterministic standards inventory in the bootstrap task", async () => {
+    fs.mkdirSync(path.join(tmpDir, ".cursor", "rules"), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, ".github", "ISSUE_TEMPLATE"), {
+      recursive: true,
+    });
+    fs.mkdirSync(path.join(tmpDir, ".trellis", "spec", "backend"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(tmpDir, "AGENTS.md"),
+      "Private convention text",
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, ".cursor", "rules", "backend.mdc"),
+      "Cursor convention text",
+    );
+    fs.writeFileSync(path.join(tmpDir, "pyproject.toml"), "[tool.pytest]");
+
+    await init({ yes: true, user: "dev" });
+
+    const prd = fs.readFileSync(
+      path.join(tmpDir, PATHS.TASKS, "00-bootstrap-guidelines", "prd.md"),
+      "utf-8",
+    );
+    expect(prd).toContain("Project standards inventory");
+    expect(prd).toContain("`AGENTS.md`");
+    expect(prd).toContain("`.cursor/rules/backend.mdc`");
+    expect(prd).toContain("`pyproject.toml`");
+    expect(prd).toContain("`.github/ISSUE_TEMPLATE`");
+    expect(prd).toContain("`.trellis/spec/backend/index.md`");
+    expect(prd).toContain("- [ ] Review project standards inventory");
+    expect(prd).not.toContain("Private convention text");
+    expect(prd).not.toContain("Cursor convention text");
+    expect(prd).toContain("does not decide which rules are current");
+
+    const customizedPrd = `${prd}\nUser-confirmed bootstrap note.\n`;
+    fs.writeFileSync(
+      path.join(tmpDir, PATHS.TASKS, "00-bootstrap-guidelines", "prd.md"),
+      customizedPrd,
+    );
+    await init({ yes: true, user: "dev", force: true });
+    expect(
+      fs.readFileSync(
+        path.join(tmpDir, PATHS.TASKS, "00-bootstrap-guidelines", "prd.md"),
+        "utf-8",
+      ),
+    ).toBe(customizedPrd);
   });
 
   it("#16 --no-monorepo skips detection even with workspace config", async () => {

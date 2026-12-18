@@ -37,6 +37,15 @@ Run the project's lint, type-check, and test commands. Fix any failures before p
 
 ## Step 4: Review Against Checklist
 
+### Requirements And Engineering Review
+
+Review the change on two separate axes, preserving the source of each conclusion:
+
+- **Requirements axis:** Compare the implemented behavior with the approved PRD, acceptance criteria, user constraints, and documented exclusions. A missing requirement or changed scope is a finding even when the code is well-tested.
+- **Engineering axis:** Review the diff against the applicable specs for boundaries, failure handling, maintainability, test seams, and cross-layer contracts. A design concern is a finding even when the requested behavior appears to work.
+- Record each finding with its evidence, severity, and suggested next action. Do not silently turn a recommendation into a requirement.
+- A review finding, a test result, and a user acceptance decision are different records. Passing one does not prove the others.
+
 ### Code Quality
 
 - [ ] Linter passes?

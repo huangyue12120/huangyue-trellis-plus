@@ -26,6 +26,9 @@ The set is discovered at runtime by listing directories under `templates/common/
 | `trellis-session-insight` | Wraps the `trellis mem` CLI so an AI knows when and how to reach into past Claude Code / Codex / Pi Agent conversation logs. |
 | `trellis-spec-bootstrap` | Platform-neutral workflow for creating or refreshing `.trellis/spec/` from the real codebase (with optional GitNexus / ABCoder integration). |
 | `trellis-channel` | Capability skill teaching an AI when to reach for `trellis channel` for multi-agent collaboration, forum/thread persistent boards, and dispatcher-wait patterns. |
+| `trellis-grill-with-docs` | Clarification skill preserving the Trellis planning gate while adapting Matt Pocock's questioning, domain-modeling, specification, research, task-decomposition, and route-evidence methods into Trellis documents and task-memory boundaries. |
+| `trellis-improve-codebase-architecture` | Explicitly requested, read-only architecture health checks that route accepted candidates back through ordinary Trellis planning. |
+| `trellis-implement-spec` | Explicit dependency, authorization, validation, and recovery contracts for approved implementation work without a second task state machine. |
 
 The list is discovered at runtime, so adding a new directory under `bundled-skills/` is the only step required to register a new skill (see "Adding a New Bundled Skill" below).
 

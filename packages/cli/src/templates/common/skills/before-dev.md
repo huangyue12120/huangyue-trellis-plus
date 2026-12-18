@@ -44,3 +44,12 @@ Execute these steps:
 8. Understand the coding standards and patterns you need to follow, then proceed with your development plan.
 
 This step is **mandatory** before writing any code.
+
+## Behavior Changes And Test Seams
+
+When the task changes observable behavior, identify the smallest public seam that can demonstrate the behavior before choosing an implementation seam:
+
+- State the behavior that should fail before the change and pass after it.
+- Add or update a test at that seam when the repository's testing conventions provide one.
+- Keep tests focused on the contract and observable outcome; do not make internal structure the requirement.
+- For pure documentation, planning, or configuration inventory changes, do not invent a test-driven implementation loop. Record the evidence and use the task's documented validation instead.

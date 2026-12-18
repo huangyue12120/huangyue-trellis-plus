@@ -25,6 +25,7 @@ import {
   writeDistributionIdentity,
 } from "../utils/distribution.js";
 import { agentsMdContent } from "../templates/markdown/index.js";
+import { getAllScripts } from "../templates/trellis/index.js";
 import {
   setWriteMode,
   startRecordingWrites,
@@ -294,6 +295,162 @@ function logPythonAdaptationNotice(command: string): void {
 
 const BOOTSTRAP_TASK_NAME = "00-bootstrap-guidelines";
 
+const SETUP_CONVENTION_PATHS = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  ".cursorrules",
+  ".windsurfrules",
+  ".clinerules",
+  ".roomodes",
+  ".github/copilot-instructions.md",
+  "CONTRIBUTING.md",
+  "CONVENTIONS.md",
+  ".aider.conf.yml",
+  ".editorconfig",
+] as const;
+
+const SETUP_QUALITY_PATHS = [
+  "package.json",
+  "tsconfig.json",
+  "jsconfig.json",
+  "eslint.config.js",
+  "eslint.config.mjs",
+  ".eslintrc",
+  ".eslintrc.json",
+  ".prettierrc",
+  "prettier.config.js",
+  "vitest.config.ts",
+  "jest.config.ts",
+  "playwright.config.ts",
+  "pyproject.toml",
+  "pytest.ini",
+  "tox.ini",
+  ".pre-commit-config.yaml",
+  "Cargo.toml",
+  "go.mod",
+] as const;
+
+const SETUP_PACKAGE_MANAGER_PATHS = [
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "package-lock.json",
+  "bun.lock",
+  "bun.lockb",
+] as const;
+
+const SETUP_TRACKER_PATHS = [
+  ".github/ISSUE_TEMPLATE",
+  ".gitlab/issue_templates",
+  ".linear",
+  ".jira",
+] as const;
+
+function collectExistingSetupPaths(
+  cwd: string,
+  candidates: readonly string[],
+): string[] {
+  return candidates.filter((relativePath) =>
+    fs.existsSync(path.join(cwd, relativePath)),
+  );
+}
+
+function collectCursorRulePaths(cwd: string): string[] {
+  const rulesDir = path.join(cwd, ".cursor", "rules");
+  if (!fs.existsSync(rulesDir)) return [];
+
+  try {
+    return fs
+      .readdirSync(rulesDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".mdc"))
+      .map((entry) => toPosix(path.join(".cursor", "rules", entry.name)))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function collectTaskDirectoryNames(cwd: string): string[] {
+  const tasksDir = path.join(cwd, PATHS.TASKS);
+  if (!fs.existsSync(tasksDir)) return [];
+
+  try {
+    return fs
+      .readdirSync(tasksDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function formatSetupPaths(paths: string[]): string {
+  if (paths.length === 0) return "- None detected";
+  return paths.map((relativePath) => `- \`${relativePath}\``).join("\n");
+}
+
+function getSetupInventoryMarkdown(
+  cwd: string,
+  projectType: ProjectType,
+  packages?: DetectedPackage[],
+): string {
+  const conventionPaths = [
+    ...collectExistingSetupPaths(cwd, SETUP_CONVENTION_PATHS),
+    ...collectCursorRulePaths(cwd),
+  ].sort();
+  const qualityPaths = collectExistingSetupPaths(cwd, SETUP_QUALITY_PATHS);
+  const packageManagerPaths = collectExistingSetupPaths(
+    cwd,
+    SETUP_PACKAGE_MANAGER_PATHS,
+  );
+  const trackerPaths = collectExistingSetupPaths(cwd, SETUP_TRACKER_PATHS);
+  const specPaths = Array.from(collectSpecPaths(cwd)).sort();
+  const taskNames = collectTaskDirectoryNames(cwd);
+  const packageSummary =
+    packages && packages.length > 0
+      ? packages
+          .map((pkg) => `\`${pkg.name}\` (\`${toPosix(pkg.path)}\`)`)
+          .join(", ")
+      : "No monorepo packages detected";
+
+  return `
+## Project standards inventory (collected by \`trellis init\`)
+
+The following inventory is deterministic evidence collected from the repository.
+It does not decide which rules are current, resolve conflicts, or configure an
+external tracker. The Trellis Agent should read the listed files, ask about
+unclear or conflicting conventions, and only write confirmed guidance to
+\`.trellis/spec/\`.
+
+- Detected project type: \`${projectType}\`
+- Monorepo packages: ${packageSummary}
+- Existing bootstrap task: ${taskNames.includes(BOOTSTRAP_TASK_NAME) ? "yes" : "no"}
+- Existing task directories: ${taskNames.length}
+
+### Existing convention files
+
+${formatSetupPaths(conventionPaths)}
+
+### Quality and project configuration signals
+
+${formatSetupPaths(qualityPaths)}
+
+### Package manager signals
+
+${formatSetupPaths(packageManagerPaths)}
+
+### Existing Trellis spec files
+
+${formatSetupPaths(specPaths)}
+
+### Possible tracker-related paths
+
+${formatSetupPaths(trackerPaths)}
+`;
+}
+
 /**
  * Slugify a developer name for safe use in task directory names.
  *
@@ -352,18 +509,20 @@ function getBootstrapChecklistItems(
   projectType: ProjectType,
   packages?: DetectedPackage[],
 ): string[] {
+  const items = ["Review project standards inventory"];
   if (packages && packages.length > 0) {
-    const items = packages.map((pkg) => `Fill guidelines for ${pkg.name}`);
+    items.push(...packages.map((pkg) => `Fill guidelines for ${pkg.name}`));
     items.push("Add code examples");
     return items;
   }
   if (projectType === "frontend") {
-    return ["Fill frontend guidelines", "Add code examples"];
+    return [...items, "Fill frontend guidelines", "Add code examples"];
   }
   if (projectType === "backend") {
-    return ["Fill backend guidelines", "Add code examples"];
+    return [...items, "Fill backend guidelines", "Add code examples"];
   }
   return [
+    ...items,
     "Fill backend guidelines",
     "Fill frontend guidelines",
     "Add code examples",
@@ -387,6 +546,7 @@ function getBootstrapRelatedFiles(
 }
 
 function getBootstrapPrdContent(
+  cwd: string,
   projectType: ProjectType,
   pythonCmd: string,
   packages?: DetectedPackage[],
@@ -395,6 +555,7 @@ function getBootstrapPrdContent(
   const checklistMarkdown = checklistItems
     .map((item) => `- [ ] ${item}`)
     .join("\n");
+  const setupInventory = getSetupInventoryMarkdown(cwd, projectType, packages);
 
   const header = `# Bootstrap Task: Fill Project Development Guidelines
 
@@ -415,6 +576,9 @@ Don't dump instructions. Open with a short greeting, figure out if the repo
 has any existing convention docs (CLAUDE.md, .cursorrules, etc.), and drive
 the rest conversationally.
 
+---
+
+${setupInventory}
 ---
 
 ## Status (update the checkboxes as you complete each item)
@@ -609,7 +773,12 @@ function createBootstrapTask(
   packages?: DetectedPackage[],
 ): boolean {
   const taskJson = getBootstrapTaskJson(developer, projectType, packages);
-  const prdContent = getBootstrapPrdContent(projectType, pythonCmd, packages);
+  const prdContent = getBootstrapPrdContent(
+    cwd,
+    projectType,
+    pythonCmd,
+    packages,
+  );
   return writeTaskSkeleton(cwd, BOOTSTRAP_TASK_NAME, taskJson, prdContent);
 }
 
@@ -876,6 +1045,14 @@ async function handleReinit(
 
     const reinitWritten = startRecordingWrites(cwd);
     try {
+      for (const [scriptPath, content] of getAllScripts()) {
+        const targetPath = path.join(cwd, PATHS.SCRIPTS, scriptPath);
+        if (!fs.existsSync(targetPath)) {
+          fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+          await writeFile(targetPath, content, { executable: true });
+        }
+      }
+
       for (const tool of platformsToAdd) {
         const platformId = resolveCliFlag(tool as CliFlag);
         if (platformId) {
@@ -1845,7 +2022,10 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   // Initialize template hashes for modification tracking
-  const hashedCount = initializeHashes(cwd, { trackedPaths: writtenPaths });
+  const hashedCount = initializeHashes(cwd, {
+    trackedPaths: writtenPaths,
+    merge: !isFirstInit,
+  });
   if (useRemoteTemplate) {
     const specFilesToHash = new Map<string, string>();
     for (const relativePath of collectSpecPaths(cwd)) {

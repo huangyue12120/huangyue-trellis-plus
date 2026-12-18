@@ -1,6 +1,6 @@
 {
   "name": "@huangyue12120/huangyue-trellis-plus",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "A Trellis-derived project workflow with task memory, project memory, and optional Herdr orchestration",
   "type": "module",
   "main": "./dist/index.js",

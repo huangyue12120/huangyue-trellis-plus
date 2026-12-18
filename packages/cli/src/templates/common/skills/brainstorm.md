@@ -38,6 +38,8 @@ Use a concise title from the user's request. Both the title and `--description` 
 
 ## Planning Flow
 
+When the request needs the dependency-frontier questioning method, recommendation wording, or terminology/decision capture, use the bundled `trellis-grill-with-docs` skill as the single clarification entry. It supplements this Trellis workflow; it does not replace the task gate, the one-question rule, or the approval boundary.
+
 1. Capture the user's request and initial known facts in `prd.md`.
 2. Inspect available evidence before asking questions:
    - code, tests, fixtures, and configs

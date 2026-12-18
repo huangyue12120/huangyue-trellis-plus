@@ -19,9 +19,11 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_DIRECTORY: ${{ runner.temp }}/release-artifacts
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Set release artifact directory
+        run: echo "RELEASE_DIRECTORY=$RUNNER_TEMP/release-artifacts" >> "$GITHUB_ENV"
+
       - name: Checkout tagged source and pinned submodules
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -39,6 +41,9 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           node packages/cli/scripts/release-preflight.js check-versions --require-tag
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = false
+
+      - name: Verify product migration manifest continuity
+        run: node packages/cli/scripts/check-manifest-continuity.js
 
       - name: Reuse an existing complete release without changing its assets
         id: existing
