@@ -50,6 +50,20 @@ Then route:
 
 At minimum: the current active task (if any). Plus any extra tasks the user confirmed in Step 1. Each archive produces a `chore(task): archive ...` commit via the script's auto-commit.
 
+The archive preflight checks active and archived descendants. An unfinished,
+unknown, missing, malformed, or cyclic child graph blocks the normal archive.
+If the user explicitly accepts an incomplete delivery, all three fields are
+required and the archived record remains `in_progress` with a partial outcome:
+
+```bash
+{{PYTHON_CMD}} ./.trellis/scripts/task.py archive <task-name> \
+  --exception-reason "<why this partial delivery is accepted>" \
+  --incomplete-scope "<what remains undelivered>" \
+  --confirm-incomplete
+```
+
+This exception does not mark the parent or the overall product as completed.
+
 If there is no active task and the user did not confirm any cleanup archives, skip this step.
 
 ## Step 4: Record session journal

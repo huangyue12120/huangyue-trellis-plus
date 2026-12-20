@@ -8,11 +8,13 @@ that can be rebuilt from the event log.
 from __future__ import annotations
 
 import hashlib
+import errno
 import importlib
 import json
 import os
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -365,7 +367,8 @@ class MemoryStore:
     _locks: dict[Path, threading.RLock] = {}
     _locks_guard = threading.Lock()
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(self, root: Path | str, *, deadline: float | None = None) -> None:
+        self.deadline = deadline
         self.root = Path(root)
         self.events_path = self.root / "events.jsonl"
         self.checkpoints_path = self.root / "checkpoints"
@@ -376,6 +379,9 @@ class MemoryStore:
         self.checkpoints_path.mkdir(parents=True, exist_ok=True)
         self._lock = self._get_lock(self.events_path)
         self._local = threading.local()
+        self._validated_signature: tuple[int, int, int, int, int] | None = None
+        self._validated_records: tuple[dict[str, Any], ...] | None = None
+        self._cached_validated_events: tuple[MemoryEvent, ...] | None = None
         with self._transaction():
             self._check_storage_version()
 
@@ -386,7 +392,10 @@ class MemoryStore:
 
     @contextmanager
     def _transaction(self) -> Iterator[None]:
-        with self._lock:
+        deadline = min(time.monotonic() + 8.0, self.deadline or float("inf"))
+        if not self._lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            raise StoreError("store lock timeout; persistence unknown")
+        try:
             if getattr(self._local, "depth", 0):
                 self._local.depth += 1
                 try:
@@ -400,19 +409,38 @@ class MemoryStore:
                         lock_stream.write(b"\0")
                         lock_stream.flush()
                     lock_stream.seek(0)
-                    platform_lock.locking(lock_stream.fileno(), platform_lock.LK_LOCK, 1)
-                else:
-                    platform_lock.flock(lock_stream.fileno(), platform_lock.LOCK_EX)
+                while True:
+                    if time.monotonic() >= deadline:
+                        raise StoreError("store deadline exceeded; event persistence unknown")
+                    try:
+                        if os.name == "nt":
+                            lock_stream.seek(0)
+                            platform_lock.locking(lock_stream.fileno(), platform_lock.LK_NBLCK, 1)
+                        else:
+                            platform_lock.flock(lock_stream.fileno(), platform_lock.LOCK_EX | platform_lock.LOCK_NB)
+                        break
+                    except OSError as error:
+                        if error.errno not in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK}:
+                            raise StoreError("could not acquire store lock") from error
+                        if time.monotonic() >= deadline:
+                            raise StoreError("store lock timeout; event not persisted by this transaction") from error
+                        time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
                 self._local.depth = 1
+                self._local.records = None
+                self._local.events = None
                 try:
                     yield
                 finally:
                     self._local.depth = 0
+                    self._local.records = None
+                    self._local.events = None
                     if os.name == "nt":
                         lock_stream.seek(0)
                         platform_lock.locking(lock_stream.fileno(), platform_lock.LK_UNLCK, 1)
                     else:
                         platform_lock.flock(lock_stream.fileno(), platform_lock.LOCK_UN)
+        finally:
+            self._lock.release()
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -486,6 +514,7 @@ class MemoryStore:
                     raise StoreError("event_id already belongs to a different event")
                 if not self._capture_payloads_are_equivalent(existing_by_id.payload, event.payload):
                     raise StoreError("event_id already belongs to a different event")
+                self._sync_event_log()
                 return CaptureReceipt(
                     "duplicate", existing_by_id,
                     "exact" if envelope.source.native_event_id else "ambiguous",
@@ -494,6 +523,7 @@ class MemoryStore:
             if existing_by_key is not None and existing_by_id is None:
                 if not self._capture_payloads_are_equivalent(existing_by_key.payload, event.payload):
                     raise StoreError("idempotency key already belongs to a different event")
+                self._sync_event_log()
                 return CaptureReceipt(
                     "duplicate", existing_by_key,
                     "exact" if envelope.source.native_event_id else "ambiguous",
@@ -533,11 +563,10 @@ class MemoryStore:
         with self._transaction():
             deleted = self._load_deleted()
             events: list[MemoryEvent] = []
-            for record in self._read_records():
-                store_sequence = record.get("store_sequence")
+            for event in self._validated_events():
+                store_sequence = event.store_sequence
                 if not isinstance(store_sequence, int) or store_sequence <= after_cursor:
                     continue
-                event = MemoryEvent.from_record(record)
                 if scope is not None and event.scope != scope:
                     continue
                 is_deleted = event.event_id in deleted
@@ -724,8 +753,7 @@ class MemoryStore:
             raise StoreError("unsupported storage version")
 
     def _find_by_idempotency(self, scope: EventScope, key: str) -> MemoryEvent | None:
-        for record in self._read_records():
-            event = MemoryEvent.from_record(record)
+        for event in self._validated_events():
             if event.scope == scope and event.idempotency_key == key:
                 return event
         return None
@@ -744,11 +772,7 @@ class MemoryStore:
         )
 
     def _validate_checkpoint_evidence(self, checkpoint: Checkpoint) -> None:
-        records = self._read_records()
-        events = {
-            event.event_id: event
-            for event in (MemoryEvent.from_record(record) for record in records)
-        }
+        events = {event.event_id: event for event in self._validated_events()}
         latest = max((event.store_sequence or 0 for event in events.values()), default=0)
         if checkpoint.last_persisted_event_cursor > latest:
             raise StoreError("checkpoint cursor exceeds available evidence")
@@ -791,25 +815,20 @@ class MemoryStore:
                 raise StoreError("deletion marker already has a different reason")
 
     def _find_by_id(self, event_id: str) -> MemoryEvent | None:
-        for record in self._read_records():
-            if record.get("event_id") == event_id:
-                return MemoryEvent.from_record(record)
+        for event in self._validated_events():
+            if event.event_id == event_id:
+                return event
         return None
 
     def _next_store_sequence(self) -> int:
-        records = self._read_records()
-        if not records:
-            return 1
-        sequences: list[int] = []
-        for record in records:
-            sequence = record.get("store_sequence")
-            if not isinstance(sequence, int) or sequence < 1:
-                raise StoreError("event store_sequence must be a positive integer")
-            sequences.append(sequence)
-        return max(sequences) + 1
+        events = self._validated_events()
+        return (events[-1].store_sequence or 0) + 1 if events else 1
 
     def _append_record(self, record: Mapping[str, Any]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
+        purge_state = self.root / "purge-state.json"
+        if purge_state.is_file() and json.loads(purge_state.read_text()).get("status") == "pending":
+            raise StoreError("physical purge pending; resume the reviewed purge before capture")
         try:
             encoded = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
             with self.events_path.open("a", encoding="utf-8") as stream:
@@ -818,7 +837,13 @@ class MemoryStore:
                 os.fsync(stream.fileno())
             _sync_directory(self.root)
         except (OSError, TypeError, ValueError) as error:
+            self._local.records = None
+            self._local.events = None
             raise StoreError(f"could not append event log: {self.events_path}") from error
+        if getattr(self._local, "records", None) is not None:
+            self._local.records.append(dict(record))
+            self._local.events.append(MemoryEvent.from_record(record))
+            self._cache_validated_snapshot(self._local.records, self._local.events)
 
     def _sync_event_log(self) -> None:
         try:
@@ -830,18 +855,61 @@ class MemoryStore:
             raise StoreError(f"could not make event log durable: {self.events_path}") from error
 
     def _read_records(self) -> list[dict[str, Any]]:
-        if not self.events_path.exists():
-            return []
-        try:
-            content = self.events_path.read_bytes()
-        except OSError as error:
-            raise StoreError(f"could not read event log: {self.events_path}") from error
+        cached = getattr(self._local, "records", None)
+        if cached is not None:
+            return cached
+        signature = self._event_log_signature()
+        if signature == self._validated_signature and self._validated_records is not None:
+            if self._event_log_signature() == signature:
+                records = list(self._validated_records)
+                self._local.records = records
+                self._local.events = list(self._cached_validated_events or ())
+                return records
+        content = b""
+        if self.events_path.exists():
+            try:
+                content = self.events_path.read_bytes()
+            except OSError as error:
+                raise StoreError(f"could not read event log: {self.events_path}") from error
         if content and not content.endswith(b"\n"):
             raise StoreError("incomplete event tail; explicit recover() required")
-        return self._decode_records(content)
+        events: list[MemoryEvent] = []
+        records = self._decode_records(content, events=events)
+        if self._event_log_signature() != signature:
+            raise StoreError("event log changed during validation")
+        self._local.records = records
+        self._local.events = events
+        self._cache_validated_snapshot(records, events)
+        return records
+
+    def _event_log_signature(self) -> tuple[int, int, int, int, int] | None:
+        try:
+            metadata = self.events_path.stat()
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise StoreError(f"could not stat event log: {self.events_path}") from error
+        return (
+            metadata.st_dev,
+            metadata.st_ino,
+            metadata.st_size,
+            metadata.st_mtime_ns,
+            metadata.st_ctime_ns,
+        )
+
+    def _cache_validated_snapshot(
+        self, records: list[dict[str, Any]], events: list[MemoryEvent]
+    ) -> None:
+        self._validated_signature = self._event_log_signature()
+        self._validated_records = tuple(records)
+        self._cached_validated_events = tuple(events)
+
+    def _validated_events(self) -> list[MemoryEvent]:
+        self._read_records()
+        return self._local.events
 
     @staticmethod
-    def _decode_records(content: bytes) -> list[dict[str, Any]]:
+    def _decode_records(content: bytes, *, events: list[MemoryEvent] | None = None) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
         event_ids: set[str] = set()
         previous_sequence = 0
@@ -859,6 +927,8 @@ class MemoryStore:
             event_ids.add(event.event_id)
             previous_sequence = sequence
             records.append(record)
+            if events is not None:
+                events.append(event)
         return records
 
     def _load_deleted(self) -> dict[str, dict[str, str]]:
@@ -870,11 +940,7 @@ class MemoryStore:
                 raise StoreError(f"could not read deletion markers: {self.deleted_path}") from error
         if not isinstance(value, dict):
             raise StoreError("deletion markers must be an object")
-        records = self._read_records()
-        events = {
-            event.event_id: event
-            for event in (MemoryEvent.from_record(record) for record in records)
-        }
+        events = {event.event_id: event for event in self._validated_events()}
         indexed_targets: set[str] = set()
         for target, metadata in value.items():
             if target not in events:
@@ -888,10 +954,9 @@ class MemoryStore:
             indexed_targets.add(target)
         marker_targets: set[str] = set()
         marker_reasons: dict[str, str] = {}
-        for record in records:
-            if record["kind"] != "deletion_marker":
+        for marker in events.values():
+            if marker.kind != "deletion_marker":
                 continue
-            marker = MemoryEvent.from_record(record)
             target = marker.payload.get("target_event_id")
             reason = marker.payload.get("reason")
             target_event = events.get(target) if isinstance(target, str) else None

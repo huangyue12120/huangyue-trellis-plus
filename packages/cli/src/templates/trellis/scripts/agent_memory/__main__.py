@@ -7,6 +7,7 @@ from .contracts import codex_manifest
 from .store import EventScope, MemoryStore, StoreError
 from .runtime import HookSettings, automatic_hook, doctor
 from .install import install
+from .diagnostics import diagnostic_summary
 
 def _document(path: str) -> dict:
     value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
@@ -20,9 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     capture = commands.add_parser("capture"); capture.add_argument("--input", default="-"); capture.add_argument("--key", required=True); capture.add_argument("--kind", required=True)
     commands.add_parser("sync")
+    commands.add_parser("semantic")
     checkpoint = commands.add_parser("checkpoint"); checkpoint.add_argument("--input", default="-")
     auto = commands.add_parser("auto-hook"); auto.add_argument("--worktree-root", required=True); auto.add_argument("--input", default="-")
     diagnose = commands.add_parser("doctor"); diagnose.add_argument("--worktree-root", default="."); diagnose.add_argument("--session-id")
+    report = commands.add_parser("diagnostics"); report.add_argument("--worktree-root", default=".")
     setup = commands.add_parser("install"); setup.add_argument("--worktree-root", default="."); setup.add_argument("--project-id", required=True); setup.add_argument("--worktree-id", required=True)
     capabilities = commands.add_parser("capabilities"); capabilities.add_argument("--input", default="-")
     commands.add_parser("manifest")
@@ -32,20 +35,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "manifest":
         print(json.dumps(codex_manifest().to_record(), ensure_ascii=True, sort_keys=True)); return 0
-    if args.command not in {"auto-hook", "doctor", "install"} and (not args.store or not args.scope):
+    if args.command not in {"auto-hook", "doctor", "diagnostics", "install"} and (not args.store or not args.scope):
         parser.error("manual commands require --store and --scope")
     try:
         if args.command == "install":
             result = install(args.worktree_root, project_id=args.project_id, worktree_id=args.worktree_id, store=args.store)
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
-        if args.command in {"auto-hook", "doctor"}:
+        if args.command in {"auto-hook", "doctor", "diagnostics"}:
             settings = HookSettings.load(args.worktree_root, args.store)
-            result = automatic_hook(settings, _document(args.input)) if args.command == "auto-hook" else doctor(settings, args.session_id)
+            if args.command == "diagnostics":
+                result = diagnostic_summary(settings.store)
+            else:
+                result = automatic_hook(settings, _document(args.input)) if args.command == "auto-hook" else doctor(settings, args.session_id)
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         if args.command == "capture":
             receipt = adapter.capture_receipt(source="manual", kind=args.kind, payload=_document(args.input), idempotency_key=args.key); result = receipt.to_record()
         elif args.command == "sync": result = adapter.sync_checkpoint().to_record()
+        elif args.command == "semantic": result = adapter.replay_semantics().to_record()
         elif args.command == "checkpoint":
             fields = _document(args.input)
             allowed = {"confirmed_decisions", "completed", "active", "blocked", "verification", "next_steps", "gaps", "state", "last_semantic_cursor"}
@@ -63,5 +70,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "recover": print(adapter.recovery_view(source_scope=source, recent_limit=args.recent_limit).render(max_chars=args.max_chars)); return 0
             result = adapter.handle_hook(_document(args.input), idempotency_key=args.key, worktree_root=args.worktree_root, source_scope=source, parent_agent_id=args.parent_agent_id, max_chars=args.max_chars)
         print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
-    except (StoreError, OSError, ValueError, TypeError, ImportError) as error: print(f"agent-memory: {error}", file=sys.stderr); return 1
+    except Exception as error:
+        if args.command == "auto-hook":
+            print(f"agent-memory: automatic hook failed; error_type={type(error).__name__}", file=sys.stderr)
+            return 1
+        if isinstance(error, (StoreError, OSError, ValueError, TypeError, ImportError)):
+            print(f"agent-memory: {error}", file=sys.stderr)
+            return 1
+        raise
 if __name__ == "__main__": raise SystemExit(main())

@@ -8,6 +8,7 @@ from .store import (
     StoreError,
 )
 from .adapters import AdapterCapabilities, CodexTrellisAdapter, RecoveryView
+from .semantic import SemanticProjection, project_events
 from .contracts import (
     CaptureReceipt,
     Coverage,
@@ -27,6 +28,8 @@ __all__ = [
     "AdapterCapabilities",
     "CodexTrellisAdapter",
     "RecoveryView",
+    "SemanticProjection",
+    "project_events",
     "CaptureReceipt",
     "Coverage",
     "EventEnvelope",

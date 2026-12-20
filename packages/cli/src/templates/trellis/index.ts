@@ -19,7 +19,7 @@
  *   └── gitattributes.txt     # project-root .gitattributes content
  */
 
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -131,6 +131,12 @@ export function getAllScripts(): Map<string, string> {
         readTemplate(`scripts/agent_memory/${name}`),
       );
     }
+  }
+  if (existsSync(join(__dirname, "scripts/agent_memory/build-manifest.json"))) {
+    scripts.set(
+      "agent_memory/build-manifest.json",
+      readTemplate("scripts/agent_memory/build-manifest.json"),
+    );
   }
 
   return scripts;

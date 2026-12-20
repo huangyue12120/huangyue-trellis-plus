@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .contracts import CaptureReceipt, EventEnvelope, ScopeBinding, SourceRef, codex_manifest
+from .semantic import SemanticProjection, project_events
 from .store import Checkpoint, EventScope, MemoryEvent, MemoryStore, StoreError
 
 HOOK_KINDS = {
@@ -26,6 +27,33 @@ def _json(value: Any) -> str:
 
 def _digest(value: Any) -> str:
     return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
+
+
+def _current_document_revisions(events: list[MemoryEvent], worktree_root: Path | str | None) -> tuple[dict[str, str] | None, tuple[str, ...]]:
+    if worktree_root is None:
+        return None, ()
+    root = Path(worktree_root).resolve()
+    documents: dict[str, str] = {}
+    gaps: list[str] = []
+    for event in events:
+        if event.kind != "task_snapshot":
+            continue
+        captured = event.payload.get("documents")
+        if not isinstance(captured, Mapping):
+            continue
+        for name, value in captured.items():
+            if not isinstance(value, Mapping) or not isinstance(value.get("path"), str):
+                continue
+            relative = value["path"]
+            candidate = (root / relative).resolve()
+            if not candidate.is_relative_to(root) or not candidate.is_file():
+                gaps.append(f"document_missing:{name}")
+                continue
+            digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+            documents[str(name)] = digest
+            if isinstance(value.get("sha256"), str) and value["sha256"] != digest:
+                gaps.append(f"document_revision_conflict:{name}")
+    return documents, tuple(dict.fromkeys(gaps))
 
 
 @dataclass(frozen=True)
@@ -54,6 +82,9 @@ class RecoveryView:
     recent_events: tuple[MemoryEvent, ...]
     gaps: tuple[str, ...] = ()
     source_scope: EventScope | None = None
+    task_memory: tuple[Mapping[str, Any], ...] = ()
+    persisted_cursor: int = 0
+    document_status: str = "unverified"
 
     def render(self, *, max_chars: int = 6000) -> str:
         if type(max_chars) is not int or max_chars < 256:
@@ -78,6 +109,9 @@ class RecoveryView:
             f"source_scope: {_json((self.source_scope or self.scope).as_dict())}",
             f"capture_gaps: {_json(list(compact_gaps))}",
             "verification: unknown for current inputs; historical results are not reusable approvals.",
+            "authority: historical object/revision/scope only; no new publication or deletion grant.",
+            f"documents: {self.document_status}; read_only_evidence_cursor: {self.persisted_cursor}",
+            "first_action: reconcile gaps, document revisions, approval scope and unfinished checks before continuing.",
         ]
         if checkpoint is None:
             mandatory.append("checkpoint: unavailable; task state is unknown")
@@ -89,13 +123,100 @@ class RecoveryView:
         required = "\n".join(mandatory)
         omitted = "\n[details omitted; read exact-scope checkpoint/events on demand]"
         if len(required) + len(omitted) > max_chars:
-            return ("MEMORY RECOVERY INCOMPLETE: budget cannot fit identity and warnings. "
-                    "Task state and verification are unknown; do not act on this partial view. "
-                    "Use recover with a larger --max-chars budget. [details omitted]")
+            return (
+                f"INCOMPLETE destination={_digest(self.scope.as_dict())[:16]} "
+                f"source={_digest((self.source_scope or self.scope).as_dict())[:16]}; "
+                "no new authorization; unknown: documents/capture/verification; capture may be ambiguous. "
+                "First: increase budget. [details omitted: exact-scope checkpoint/events]"
+            )[:max_chars]
+        priority_memory: dict[str, list[Mapping[str, Any]]] = {}
+        ordinary_memory: list[Mapping[str, Any]] = []
+        for item in reversed(self.task_memory):
+            kind = str(item.get("kind", ""))
+            result = str(item.get("result", "unknown"))
+            if kind in {"constraint", "approval", "decision", "answer", "blocker", "next_step"} or (
+                kind == "verification" and result in {"failed", "unknown"}
+            ) or (kind == "question" and item.get("status") == "open"):
+                group = f"{kind}:{result}" if kind == "verification" else kind
+                priority_memory.setdefault(group, []).append(item)
+            else:
+                ordinary_memory.append(item)
+        coverage_memory = [
+            items[-1] if group in {"constraint", "approval", "verification:failed", "verification:unknown"}
+            else items[0]
+            for group, items in priority_memory.items()
+        ]
+        remaining_memory = [
+            item for items in priority_memory.values() for item in items
+            if all(item is not selected for selected in coverage_memory)
+        ] + ordinary_memory
+        omitted_memory = {
+            group: [item.get("event_id") for item in items if all(item is not selected for selected in coverage_memory)]
+            for group, items in priority_memory.items()
+            if len(items) > 1
+        }
+        coverage_notice = (
+            "\ntask_memory_coverage: one representative per critical category; "
+            "additional critical entries not covered: " + _json({
+                group: len(references) for group, references in omitted_memory.items()
+            }) + "; additional refs may be omitted; reconcile exact source/group before action."
+        )
+        available = max_chars - len(required) - len(omitted) - len(coverage_notice)
+        summary_budget = min(700, available // max(1, len(coverage_memory)) - 1)
+        if coverage_memory and summary_budget < 200:
+            return required + omitted
+        ordered_memory = coverage_memory + remaining_memory
         optional = []
+        for item in ordered_memory:
+            summary = {
+                name: item[name] for name in (
+                    "kind", "status", "source", "value", "text", "question_id",
+                    "tool", "tool_use_id", "result", "exit_code", "revision",
+                    "currentness", "stale_documents", "event_id", "cursor", "rule_version",
+                ) if name in item
+            }
+            if isinstance(summary.get("value"), Mapping):
+                summary["value"] = dict(summary["value"])
+                if summary.get("revision") == summary["value"].get("revision"):
+                    summary.pop("revision", None)
+            summary["details_omitted"] = True
+            line_budget = summary_budget if any(item is selected for selected in coverage_memory) else 700
+            while len("task_memory_summary: ") + len(_json(summary)) > line_budget:
+                strings: list[tuple[dict[str, Any], str, str]] = []
+                for name, value in summary.items():
+                    if name in {"value", "text", "revision", "question_id", "tool", "tool_use_id", "stale_documents"}:
+                        if isinstance(value, str) and len(value) > 24:
+                            strings.append((summary, name, value))
+                        elif isinstance(value, dict):
+                            strings.extend(
+                                (value, key, text) for key, text in value.items()
+                                if isinstance(text, str) and len(text) > 24
+                            )
+                if not strings:
+                    break
+                container, name, value = max(strings, key=lambda entry: len(entry[2]))
+                container[name] = value[:max(24, len(value) // 2)]
+                summary["value_truncated"] = True
+            if len("task_memory_summary: ") + len(_json(summary)) > line_budget:
+                summary = {
+                    name: summary[name] for name in (
+                        "kind", "status", "source", "event_id", "cursor", "rule_version", "result", "exit_code",
+                    ) if name in summary
+                }
+                summary.update(details_omitted=True, value_truncated=True)
+            optional.append(f"task_memory_summary: {_json(summary)}")
+        optional[len(coverage_memory):len(coverage_memory)] = [
+            f"task_memory_omitted_refs: {_json({'group': group, 'event_id': event_id})}"
+            for group, references in omitted_memory.items() for event_id in references
+        ]
+        if coverage_memory:
+            required += coverage_notice
         if checkpoint is not None:
-            for name in ("confirmed_decisions", "blocked", "active", "completed", "next_steps"):
-                optional.extend(f"{name}: {_json(dict(item))}" for item in getattr(checkpoint, name))
+            for name in ("confirmed_decisions", "blocked", "next_steps", "active", "completed"):
+                optional.extend(
+                    f"{name}: {_json(dict(item))}" for item in getattr(checkpoint, name)
+                    if not any(item.get("event_id") == memory.get("event_id") for memory in self.task_memory)
+                )
             optional.append(f"historical_verification: {_json(dict(checkpoint.verification))}")
         for event in reversed(self.recent_events):
             hook = event.payload.get("hook")
@@ -209,6 +330,14 @@ class CodexTrellisAdapter:
 
     def capture_hook(self, envelope: Mapping[str, Any], *, idempotency_key: str,
                      worktree_root: Path | str, parent_agent_id: str | None = None) -> MemoryEvent:
+        return self.capture_hook_receipt(
+            envelope, idempotency_key=idempotency_key,
+            worktree_root=worktree_root, parent_agent_id=parent_agent_id,
+        ).event
+
+    def capture_hook_receipt(self, envelope: Mapping[str, Any], *, idempotency_key: str,
+                             worktree_root: Path | str, parent_agent_id: str | None = None,
+                             coverage: Any = None) -> CaptureReceipt:
         if not isinstance(envelope, Mapping):
             raise StoreError("hook input must be an object")
         name = envelope.get("hook_event_name")
@@ -244,7 +373,8 @@ class CodexTrellisAdapter:
                                     payload={"authority": "observation", "hook": dict(envelope)},
                                     idempotency_key=f"codex:{idempotency_key}", parent_agent_id=parent_agent_id,
                                     source_ref=source_ref,
-                                    correlation={"native_event_id": envelope.get("event_id")} if envelope.get("event_id") else {}).event
+                                    coverage=coverage,
+                                    correlation={"native_event_id": envelope.get("event_id")} if envelope.get("event_id") else {})
 
     def capture_trellis_task(self, *, worktree_root: Path | str, task_path: Path | str) -> MemoryEvent:
         root = Path(worktree_root).resolve()
@@ -330,7 +460,7 @@ class CodexTrellisAdapter:
         return checkpoint
 
     def recovery_view(self, *, source_scope: EventScope | None = None, recent_limit: int = 12,
-                      after_cursor: int = 0) -> RecoveryView:
+                      after_cursor: int = 0, worktree_root: Path | str | None = None) -> RecoveryView:
         if type(recent_limit) is not int or recent_limit < 0:
             raise StoreError("recent_limit must be non-negative")
         source = source_scope or self.scope
@@ -353,7 +483,7 @@ class CodexTrellisAdapter:
                 projected_events.append(event)
             else:
                 excluded_bindings.append(envelope.binding.status)
-        gaps = ["hook_installation_and_coverage_not_verified", "semantic_projection_not_implemented"]
+        gaps = ["hook_installation_and_coverage_not_verified"]
         if checkpoint is None:
             gaps.append("checkpoint_missing")
         else:
@@ -373,6 +503,8 @@ class CodexTrellisAdapter:
             envelope = EventEnvelope.from_payload(event.payload)
             if envelope is None:
                 continue
+            if not envelope.source.native_event_id:
+                gaps.append("capture:ambiguous")
             gaps.extend(f"coverage:{gap}" for gap in envelope.coverage.gaps)
             if envelope.coverage.truncated:
                 gaps.append("coverage:truncated")
@@ -384,7 +516,66 @@ class CodexTrellisAdapter:
         gaps.extend("storage_recovery_unscoped:" + _json(item) for item in self.store.recovery_gaps())
         if any(event.kind == "deletion_marker" for event in all_events):
             gaps.append("deleted_evidence")
-        return RecoveryView(self.scope, checkpoint, tuple(projected_events[-recent_limit:] if recent_limit else ()), tuple(dict.fromkeys(gaps)), source)
+        current_documents, document_gaps = _current_document_revisions(all_events, worktree_root)
+        gaps.extend(document_gaps)
+        projection = project_events(all_events, scope=source, document_revisions=current_documents)
+        gaps.extend(str(item["reason"]) for item in projection.gaps)
+        if any(item.get("currentness") == "stale" for item in projection.entries):
+            gaps.append("approval_or_task_memory_stale")
+        document_status = "unverified" if current_documents is None else (
+            "stale_or_unavailable" if document_gaps or "approval_or_task_memory_stale" in gaps else "compared"
+        )
+        return RecoveryView(
+            self.scope, checkpoint,
+            tuple(projected_events[-recent_limit:] if recent_limit else ()),
+            tuple(dict.fromkeys(gaps)), source, projection.entries,
+            max((event.store_sequence or 0 for event in all_events), default=0),
+            document_status,
+        )
+
+    def replay_semantics(self, *, source_scope: EventScope | None = None) -> SemanticProjection:
+        """Project one exact scope and persist a replaceable semantic view."""
+        source = source_scope or self.scope
+        if any(getattr(source, name) != getattr(self.scope, name)
+               for name in ("project_id", "worktree_id", "task_id")):
+            raise StoreError("semantic source must share project, worktree and task")
+        events = self.store.read_events(source)
+        projection = project_events(events, scope=source)
+        semantic_dir = self.store.root / "semantic"
+        semantic_dir.mkdir(parents=True, exist_ok=True)
+        filename = hashlib.sha256(json.dumps(source.as_dict(), sort_keys=True).encode()).hexdigest() + ".json"
+        temporary = semantic_dir / f".{filename}.tmp"
+        target = semantic_dir / filename
+        temporary.write_text(json.dumps(projection.to_record(), sort_keys=True, ensure_ascii=True) + "\n", encoding="utf-8")
+        temporary.replace(target)
+        confirmed = tuple(entry for entry in projection.entries if entry["kind"] in {"approval", "constraint", "answer", "decision"} and entry.get("source") == "user")
+        completed = tuple(entry for entry in projection.entries if entry["kind"] == "verification" and entry.get("result") == "passed")
+        blocked = tuple(entry for entry in projection.entries if entry["kind"] == "blocker") + tuple(entry for entry in projection.gaps if entry.get("reason") in {
+            "document_revision_conflict", "original_unavailable", "excluded_or_incomplete_input",
+        })
+        verification = next(
+            (entry for entry in reversed(projection.entries) if entry["kind"] == "verification"),
+            {"status": "unknown", "result": "unknown"},
+        )
+        source_adapter = CodexTrellisAdapter(self.store, source)
+        previous = self.store.load_checkpoint(source)
+        prior_gaps = tuple(previous.gaps) if previous else ()
+        merged_gaps = tuple(
+            json.loads(value) for value in dict.fromkeys(
+                _json(item) for item in (*prior_gaps, *projection.gaps)
+            )
+        )
+        source_adapter.sync_checkpoint(
+            confirmed_decisions=confirmed,
+            completed=completed,
+            blocked=blocked,
+            active=tuple(entry for entry in projection.entries if entry["kind"] in {"question", "proposal", "observation", "execution_observation", "agent_observation", "tradeoff", "dsh_candidate"}),
+            next_steps=tuple(entry for entry in projection.entries if entry["kind"] == "next_step"),
+            verification=verification,
+            gaps=merged_gaps,
+            last_semantic_cursor=projection.cursor,
+        )
+        return projection
 
     def handle_hook(self, envelope: Mapping[str, Any], *, idempotency_key: str,
                     worktree_root: Path | str, source_scope: EventScope | None = None,

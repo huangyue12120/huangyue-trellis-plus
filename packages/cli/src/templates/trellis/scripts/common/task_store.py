@@ -1254,6 +1254,66 @@ def _validate_branch_metadata(
     return True
 
 
+def _archive_descendant_gaps(task_dir: Path, tasks_dir: Path) -> list[str]:
+    """Audit exact active and archived descendants without inferring completion."""
+    records: dict[str, list[tuple[Path, dict | None]]] = {}
+    for task_json in sorted([
+        *tasks_dir.glob("*/task.json"),
+        *(tasks_dir / DIR_ARCHIVE).glob("*/*/task.json"),
+    ]):
+        directory = task_json.parent
+        if not directory.resolve().is_relative_to(tasks_dir.resolve()):
+            continue
+        data, _reason = read_json_checked(task_json)
+        records.setdefault(directory.name, []).append((directory, data))
+    gaps: list[str] = []
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(name: str, *, root: bool = False) -> None:
+        if name in visiting:
+            gaps.append(f"{name}: cycle")
+            return
+        if name in visited:
+            return
+        candidates = records.get(name, [])
+        if len(candidates) != 1:
+            gaps.append(f"{name}: {'missing' if not candidates else 'ambiguous'} task")
+            return
+        _directory, data = candidates[0]
+        if data is None:
+            gaps.append(f"{name}: unreadable task")
+            return
+        if not root and data.get("status") != "completed":
+            gaps.append(f"{name}: status={data.get('status', 'unknown')}")
+        outcome = data.get("archive_outcome")
+        if not root and outcome is not None and (
+            not isinstance(outcome, dict) or outcome.get("delivery") != "complete"
+        ):
+            gaps.append(f"{name}: partial delivery")
+        visiting.add(name)
+        children = data.get("children", [])
+        if not isinstance(children, list):
+            gaps.append(f"{name}: unknown children")
+            children = []
+        descendants: set[str] = set()
+        for child in children:
+            if not isinstance(child, str) or not child or Path(child).name != child:
+                gaps.append(f"{name}: invalid child reference")
+            else:
+                descendants.add(child)
+        for candidate_name, entries in records.items():
+            if any(record is not None and record.get("parent") == name for _path, record in entries):
+                descendants.add(candidate_name)
+        for child in sorted(descendants):
+            visit(child)
+        visiting.remove(name)
+        visited.add(name)
+
+    visit(task_dir.name, root=True)
+    return gaps
+
+
 def cmd_archive(args: argparse.Namespace) -> int:
     """Archive completed task."""
     repo_root = get_repo_root()
@@ -1313,6 +1373,21 @@ def cmd_archive(args: argparse.Namespace) -> int:
 
     dir_name = task_dir.name
     task_json_path = task_dir / FILE_TASK_JSON
+    data, read_reason = read_json_checked(task_json_path)
+    if data is None:
+        _report_read_failure(task_json_path, read_reason)
+        return 1
+    gaps = _archive_descendant_gaps(task_dir, tasks_dir)
+    reason = strip_blank(getattr(args, "exception_reason", None))
+    incomplete_scope = strip_blank(getattr(args, "incomplete_scope", None))
+    confirmed = getattr(args, "confirm_incomplete", False)
+    partial = bool(reason or incomplete_scope or confirmed)
+    if (gaps and not partial) or (partial and not (reason and incomplete_scope and confirmed)):
+        print("Error: refusing to archive with unresolved descendants or incomplete exception.", file=sys.stderr)
+        for gap in gaps:
+            print(f"  - {gap}", file=sys.stderr)
+        print("A partial archive requires --exception-reason, --incomplete-scope and --confirm-incomplete.", file=sys.stderr)
+        return 1
 
     # Update status before archiving
     today = datetime.now().strftime("%Y-%m-%d")
@@ -1348,8 +1423,19 @@ def cmd_archive(args: argparse.Namespace) -> int:
                 )
                 return 1
 
-            data["status"] = "completed"
-            data["completedAt"] = today
+            if partial:
+                data["archive_outcome"] = {
+                    "delivery": "partial", "reason": reason,
+                    "incomplete_scope": incomplete_scope, "confirmed": True,
+                    "descendant_gaps": gaps, "archivedAt": today,
+                }
+                data.pop("completedAt", None)
+                if data.get("status") == "completed":
+                    data["status"] = "in_progress"
+                print("Partial archive: full delivery is not completed; parent status is unchanged.", file=sys.stderr)
+            else:
+                data["status"] = "completed"
+                data["completedAt"] = today
             if not write_json(task_json_path, data):
                 _report_write_failure(task_json_path)
                 print(
@@ -1364,7 +1450,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
             # Keep this task in its parent's children list so progress
             # counters (children_progress) stay consistent — children
             # missing from the active set are treated as completed.
-            task_children = data.get("children", [])
+            task_children = [] if partial else data.get("children", [])
 
             # If this is a parent, clear parent field in all children.
             # Remember each link removed so a later failure in this loop can

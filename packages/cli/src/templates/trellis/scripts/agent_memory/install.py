@@ -50,6 +50,7 @@ def install(root: Path | str, *, project_id: str, worktree_id: str, store: str |
     config = read_document(config_path) if config_path.exists() else {
         "schema_version": 1, "enabled": True, "project_id": project_id,
         "worktree_id": worktree_id, "store": store or ".agent-memory", "max_chars": 6000, "sessions": {},
+        "collection": {"raw": "metadata_only", "exclude_fields": [], "redact_values": [], "retention_days": None},
     }
     if config.get("schema_version") != 1:
         raise StoreError("unsupported configuration schema")

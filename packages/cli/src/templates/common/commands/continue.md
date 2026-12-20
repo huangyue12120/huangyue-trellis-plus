@@ -33,6 +33,28 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=in_progress` + check passed → **3.3** (spec update) → **3.4** (commit)
 - `status=completed` (rare; usually archived immediately) → archive flow
 
+Before recovering from another session, bind the exact task to this session
+without changing its workflow status:
+
+```bash
+{{PYTHON_CMD}} ./.trellis/scripts/task.py start <task-dir> --bind-only
+```
+
+If recovery needs events from an earlier session, pass an explicitly selected
+six-field source scope to the memory CLI. The source scope is a selection
+contract, not a guess based on recency or the current working directory:
+
+```bash
+PYTHONPATH=.trellis/scripts {{PYTHON_CMD}} -m agent_memory recover \
+  --store <destination-store> \
+  --scope <destination-scope.json> \
+  --source-scope <selected-source-scope.json>
+```
+
+If the source cannot be identified exactly, stop at the candidate/gap report
+and ask for a source selection. Do not silently merge an unassigned or
+conflicting session into the selected task.
+
 Phase rules (full detail in `.trellis/workflow.md`):
 
 1. Run steps **in order** within a phase — `[required]` steps must not be skipped
