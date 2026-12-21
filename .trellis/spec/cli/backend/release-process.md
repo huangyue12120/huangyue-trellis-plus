@@ -144,13 +144,7 @@ when rebuilding with the offline store.
 
 ## Fork version history
 
-The initial `0.1.1` fork baseline passed its release gates on 2026-12-18.
-Both registry integrities match the formal release manifest and both packages
-have Trusted Publishers for the product repository, `publish.yml`, and `npm`.
-Core used the permitted owner bootstrap without provenance for that version;
-CLI has OIDC provenance. The successful workflow rerun does not add provenance
-to the already published core version. Completion evidence is retained locally
-under `.trellis/tasks/12-14-v01-m1-exit/research/completion-2026-12-18.md`.
+The initial `0.1.1` is a proposed fork baseline, subject to the release gates.
 The existing npm `0.1.0` prototype remains untouched and is not a Trellis
 installation that can be updated through upstream migration manifests.
 Old upstream migration manifests remain in the source for inherited

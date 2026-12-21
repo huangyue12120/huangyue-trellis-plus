@@ -14,11 +14,10 @@ licenses remain applicable.
 
 ## Distribution status
 
-CLI and core `0.1.1` were published on December 18, 2026, completing M1 release
-acceptance. Later local skill-integration and memory-contract changes are not
-included in that published version. The earlier `0.1.0` prototype provided only
-`agent-memory`; it did not provide this fork's `trellis init` workflow. Do not
-treat a successful install of the prototype as installation of the complete product.
+The proposed `0.1.1` fork baseline is under development and has not been
+released. The earlier `0.1.0` prototype provided only `agent-memory`; it did not
+provide this fork's `trellis init` workflow. Do not treat a successful install
+of the prototype as installation of the complete product.
 
 | Capability | Current boundary |
 | --- | --- |
@@ -31,7 +30,7 @@ treat a successful install of the prototype as installation of the complete prod
 
 ## Install and initialize
 
-Install the published fork version from npm:
+After the fork version has passed its release gates and is available on npm:
 
 ```sh
 npm install -g @huangyue12120/huangyue-trellis-plus@0.1.1
