@@ -35,6 +35,7 @@ from common.paths import (
     DEVELOPER_HINT,
     DIR_WORKFLOW,
     DIR_TASKS,
+    DIR_ARCHIVE,
     FILE_TASK_JSON,
     get_repo_root,
     get_developer,
@@ -196,7 +197,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     # spec context, and nothing downstream surfaces that to the main session.
     # An absent manifest is not gated — create seeds the files only on
     # sub-agent-capable platforms, so absence means no sub-agent reads them.
-    if not getattr(args, "allow_empty_context", False):
+    if not getattr(args, "bind_only", False) and not getattr(args, "allow_empty_context", False):
         empty_manifests = [
             name
             for name in ("implement.jsonl", "check.jsonl")
@@ -231,12 +232,35 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 1
 
     task_json_path = full_path / FILE_TASK_JSON
+    task_data, task_reason = read_json_checked(task_json_path)
+    if task_data is None:
+        problem, hint = describe_json_read_failure(task_json_path, task_reason)
+        print(f"Error: {problem}. {hint}", file=sys.stderr)
+        return 1
+    try:
+        task_relative = full_path.resolve().relative_to(get_tasks_dir(repo_root).resolve())
+    except (OSError, RuntimeError, ValueError):
+        print("Error: task path is outside the repository task tree.", file=sys.stderr)
+        return 1
+    if task_data.get("status") == "completed" or (
+        task_relative.parts and task_relative.parts[0] == DIR_ARCHIVE
+    ):
+        print("Error: completed or archived tasks cannot be activated; select an active task.", file=sys.stderr)
+        return 1
 
     if not resolve_context_key():
         # Degraded mode: no session identity available.
         # Hook didn't inject TRELLIS_CONTEXT_ID (common on Windows + Claude Code,
         # --continue resume path, fork distribution, hooks disabled, etc.). Skip
         # per-session pointer write; AI continues based on conversation context.
+        if not getattr(args, "allow_unbound", False) or getattr(args, "bind_only", False):
+            print(colored(
+                "Error: session identity unavailable; task is not bound and state is unchanged.",
+                Colors.RED,
+            ))
+            print("Use a verified current-session identity (TRELLIS_CONTEXT_ID or host bridge).")
+            print("Explicit degraded activation: start <task> --allow-unbound; memory remains unassigned.")
+            return 1
         print(colored(
             "ℹ Session identity not available; active-task pointer not persisted "
             "this session (degraded mode). AI continues based on conversation context.",
@@ -258,6 +282,11 @@ def cmd_start(args: argparse.Namespace) -> int:
     if active:
         print(colored(f"✓ Current task set to: {task_dir}", Colors.GREEN))
         print(f"Source: {active.source}")
+
+        if getattr(args, "bind_only", False):
+            print("Session bound; task status and implementation authorization unchanged.")
+            print("Memory gap: prior-session recovery requires an explicit validated source scope.")
+            return 0
 
         if task_json_path.is_file():
             _record_start_state(task_json_path, repo_root)
@@ -684,6 +713,10 @@ def main() -> int:
     # start
     p_start = subparsers.add_parser("start", help="Set active task")
     p_start.add_argument("dir", help="Task directory")
+    p_start.add_argument("--bind-only", action="store_true",
+                         help="Bind this exact session without activating implementation or changing task status")
+    p_start.add_argument("--allow-unbound", action="store_true",
+                         help="Explicitly activate without session binding; memory remains unassigned")
     p_start.add_argument(
         "--allow-empty-context",
         action="store_true",
@@ -735,6 +768,12 @@ def main() -> int:
     p_archive = subparsers.add_parser("archive", help="Archive task")
     p_archive.add_argument("name", help="Task directory or name")
     p_archive.add_argument("--no-commit", action="store_true", help="Skip auto git commit after archive")
+    p_archive.add_argument("--exception-reason",
+                           help="Reason for explicitly archiving with incomplete or unresolved descendants")
+    p_archive.add_argument("--incomplete-scope",
+                           help="Undelivered scope acknowledged for a partial archive")
+    p_archive.add_argument("--confirm-incomplete", action="store_true",
+                           help="Confirm a partial archive; does not mark the task fully delivered")
     p_archive.add_argument(
         "--skip-branch-validation",
         action="store_true",

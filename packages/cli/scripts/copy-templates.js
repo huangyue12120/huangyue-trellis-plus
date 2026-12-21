@@ -22,8 +22,9 @@
  * because those may be customized for the Trellis project itself.
  */
 
-import { cpSync, readdirSync, statSync, mkdirSync } from "node:fs";
-import { join, extname } from "node:path";
+import { cpSync, readdirSync, statSync, mkdirSync, readFileSync } from "node:fs";
+import { join, extname, resolve } from "node:path";
+import { checkoutMetadata, writeRuntimeBuild } from "../../../scripts/runtime-build.mjs";
 
 const EXCLUDED_TEMPLATE_ENTRIES = new Set(["__pycache__", ".DS_Store"]);
 const EXCLUDED_TEMPLATE_EXTENSIONS = new Set([".pyc", ".pyo", ".ts"]);
@@ -66,6 +67,10 @@ function copyDir(src, dest) {
 
 // Copy src/templates to dist/templates
 copyDir("src/templates", "dist/templates");
+writeRuntimeBuild(
+  "dist/templates/trellis/scripts/agent_memory",
+  checkoutMetadata(resolve("../.."), JSON.parse(readFileSync("package.json", "utf8")).version),
+);
 console.log("Copied src/templates/ to dist/templates/");
 
 // Copy src/migrations/manifests to dist/migrations/manifests

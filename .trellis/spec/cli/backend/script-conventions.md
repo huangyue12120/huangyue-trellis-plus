@@ -69,6 +69,41 @@ No API — the contract is a test, `regression.test.ts` → `describe("regressio
 function listPyFiles(root: string): string[]   // recursive, skips __pycache__, sorted
 ```
 
+### AgentMemory Runtime Contract
+
+The Python modules in `agent_memory/` implement a local evidence ledger and
+derived recovery views. Apply these invariants to both the dogfood runtime and
+the shipped template:
+
+- Persisted events are authoritative evidence; checkpoints and semantic
+  projections are rebuildable derived state. Track persisted and semantic
+  cursors separately, each within its own exact source scope.
+- Recovery identifies destination and selected source, reports capture or
+  document gaps and unfinished verification as unknown, and retains authority
+  limits and a justified first action within its output budget. It is evidence,
+  not permission; it cannot mutate task state or grant approval.
+- Budgeted recovery must preserve early constraint/approval boundaries and
+  failed or unfinished verification alongside recent blockers and next steps.
+  Filling the budget in ledger order can hide the current task state; simply
+  reversing that order can hide earlier authority limits. Omitted or shortened
+  evidence must remain explicitly incomplete and traceable to the exact source.
+  Test a crowded ordinary response budget as well as the minimum-size fallback,
+  before and after explicit semantic replay. Include long entries across
+  multiple critical categories: prioritizing critical entries over observations
+  alone does not prevent those categories from crowding each other out. Reserve
+  their sourced summaries before adding historical detail or duplicate full
+  entries. Shortened approval scopes and revisions must be visibly incomplete,
+  with the exact event reference available for reconciliation.
+- A failed organization pass must leave durable evidence visible with lag. A
+  retry must account for each supported, excluded, or unsupported input without
+  skipping the source cursor or duplicating assertions.
+- Deadline-bound hooks may defer derived work only after durable capture and
+  must report that deferral explicitly. Never label deferred checkpoint or
+  recovery work complete.
+- Runtime fixtures use temporary projects and ledgers. They do not establish
+  host acceptance, modify global hooks/trust, or authorize access to real user
+  memory stores.
+
 ### 3. Contracts
 
 - **Identical path sets.** `listPyFiles()` over both roots must produce the same array. A script added to or deleted from one tree must be mirrored in the other.

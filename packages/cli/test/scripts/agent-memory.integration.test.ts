@@ -28,6 +28,177 @@ describe("AgentMemory portable Python runtime", () => {
     expect(result.status).toBe(0);
   }
 
+  it("#9 durable duplicate retries and ambiguity survive both runtime copies", () => {
+    const fixture = path.join(__dirname, "agent-memory-faults.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      for (const scenario of ["durability", "ambiguity"]) {
+        const result = spawnSync(PYTHON, [fixture, scenario], {
+          encoding: "utf-8",
+          env: { ...process.env, PYTHONPATH: scripts },
+          timeout: 10000,
+        });
+        expect(result.stderr).toBe("");
+        expect(result.status).toBe(0);
+      }
+    }
+  });
+
+  it("#10 correlates failures and preserves unknown outcomes after host kills", () => {
+    const fixture = path.join(__dirname, "agent-memory-diagnostics.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      const result = spawnSync(PYTHON, [fixture], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 20000,
+      });
+      expect(result.stderr, result.stderr).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+    }
+  }, 45000);
+
+  it("#12 recovers compaction, disabled hooks, offline catch-up, and stale documents", () => {
+    const fixture = path.join(__dirname, "agent-memory-recovery-matrix.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      const result = spawnSync(PYTHON, [fixture], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 10000,
+      });
+      expect(result.stderr, result.stderr).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+    }
+  });
+
+  it("#13 defers SessionEnd derived work inside a separate three-second budget", () => {
+    const fixture = path.join(__dirname, "agent-memory-session-end.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      const result = spawnSync(PYTHON, [fixture], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 10000,
+      });
+      expect(result.stderr, result.stderr).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+    }
+  });
+
+  it("#14 keeps the independent semantic oracle conservative", () => {
+    const fixture = path.join(__dirname, "agent-memory-semantic-oracle.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      const result = spawnSync(PYTHON, [fixture], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 10000,
+      });
+      expect(result.stderr, result.stderr).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+    }
+  });
+
+  it("#11 replays structured gaps, empty evidence, and explicit source scopes in both runtimes", () => {
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const [index, scripts] of [SCRIPTS, sourceScripts].entries()) {
+      const result = spawnSync(PYTHON, ["-c", `
+from pathlib import Path
+import json
+import sys
+from agent_memory.adapters import CodexTrellisAdapter
+from agent_memory.semantic import project_events
+from agent_memory.store import EventScope, MemoryStore
+
+root = Path(sys.argv[1]) / ("semantic-" + sys.argv[3])
+store = MemoryStore(root)
+def scope(session):
+    return EventScope("project", "worktree", "task", session, "agent-" + session, "run-" + session)
+
+source_scope = scope("source")
+destination_scope = scope("destination")
+source = CodexTrellisAdapter(store, source_scope)
+destination = CodexTrellisAdapter(store, destination_scope)
+source.capture(source="manual", kind="gap", payload={"gap_kind": "structured", "details": {"field": "value"}}, idempotency_key="source-gap")
+source.sync_checkpoint(gaps=({"reason": "prior", "details": {"nested": ["value"]}},))
+destination.capture(source="manual", kind="observation", payload={}, idempotency_key="destination-observation")
+destination.sync_checkpoint()
+empty = project_events([], scope=scope("empty"))
+assert empty.cursor == 0
+assert empty.entries == ()
+assert empty.gaps[0]["reason"] == "no_evidence"
+
+projection = destination.replay_semantics(source_scope=source_scope)
+assert projection.scope == source_scope
+assert any(gap["reason"] == "structured" for gap in projection.gaps), projection.gaps
+assert any(gap["reason"] == "prior" for gap in store.load_checkpoint(source_scope).gaps)
+assert store.load_checkpoint(source_scope).last_semantic_cursor == 1
+destination_checkpoint = store.load_checkpoint(destination_scope)
+assert destination_checkpoint.last_semantic_cursor == 0
+assert destination_checkpoint.last_persisted_event_cursor == 2
+destination.replay_semantics(source_scope=scope("empty"))
+assert store.load_checkpoint(scope("empty")).last_semantic_cursor == 0
+
+def record_user_action(key, action):
+    source.capture(source="manual", kind="user_message", payload={"hook": {
+        "hook_event_name": "UserPromptSubmit", "semantic_action": action,
+    }}, idempotency_key=key)
+
+record_user_action("approval", {"type": "approval", "revision": "A", "scope": "implementation"})
+record_user_action("answer", {"type": "answer", "value": "No network access"})
+record_user_action("question", {"type": "question", "id": "q1", "value": "Which local test?"})
+source.capture(source="manual", kind="task_memory", payload={"actor": "agent",
+    "semantic_action": {"type": "proposal", "value": "Run the focused fixture."}},
+    idempotency_key="agent-proposal")
+record_user_action("tradeoff", {"type": "tradeoff", "question": "Which design?",
+    "alternatives": ["A", "B"], "consequences": "A is simpler; B is more flexible",
+    "decision": "A", "evidence": ["event-1"], "gaps": ["needs review"]})
+source.capture(source="manual", kind="task_memory", payload={"actor": "agent",
+    "semantic_action": {"type": "tradeoff", "question": "Agent suggestion",
+    "alternatives": ["A", "B"], "consequences": "unknown"}},
+    idempotency_key="agent-tradeoff")
+source.capture(source="manual", kind="tool_result", payload={"hook": {
+    "hook_event_name": "PostToolUse", "tool_name": "test", "tool_response": {"exit_code": 2},
+}}, idempotency_key="failed-test")
+source.capture(source="manual", kind="user_message", payload={"hook": {
+    "hook_event_name": "UserPromptSubmit", "prompt": "continue",
+}}, idempotency_key="continue")
+projection = source.replay_semantics()
+approval = next(entry for entry in projection.entries if entry["kind"] == "approval")
+answer = next(entry for entry in projection.entries if entry["kind"] == "answer")
+failed = next(entry for entry in projection.entries if entry["kind"] == "verification")
+question = next(entry for entry in projection.entries if entry["kind"] == "question")
+proposal = next(entry for entry in projection.entries if entry["kind"] == "proposal")
+candidate = next(entry for entry in projection.entries if entry["kind"] == "dsh_candidate")
+assert approval["value"]["revision"] == "A" and approval["value"]["scope"] == "implementation"
+assert answer["value"]["value"] == "No network access" and answer["status"] == "confirmed"
+assert question["status"] == "open" and question["source"] == "user"
+assert proposal["status"] == "proposed" and proposal["source"] == "agent"
+assert candidate["promotion"] == "requires_separate_human_review"
+assert candidate["alternatives"] == ["A", "B"] and candidate["consequences"]
+assert candidate["decision_status"] == "proposed"
+assert all(entry["source_event_ids"] and entry["source_adapter"] == "manual"
+           for entry in projection.entries)
+assert {item["outcome"] for item in projection.processing} >= {"processed", "unsupported"}
+assert failed["result"] == "failed" and failed["status"] == "terminal"
+assert any(gap["reason"] == "ambiguous_continuation" for gap in projection.gaps)
+assert not any(entry["kind"] == "approval" for entry in projection.entries if entry["event_id"] != approval["event_id"])
+source.replay_semantics()
+source_checkpoint = store.load_checkpoint(source_scope)
+assert source_checkpoint.last_semantic_cursor == 10
+gap_records = [json.dumps(gap, sort_keys=True) for gap in source_checkpoint.gaps]
+assert len(gap_records) == len(set(gap_records))
+`, tmpDir, scripts, index], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 10000,
+      });
+      expect(result.stderr, result.stderr).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+    }
+  });
+
   it("#1 Windows imports avoid fcntl and acquire/release one-byte locks even on failure", () => {
     runPython(`
 import builtins
@@ -42,6 +213,7 @@ from unittest.mock import patch
 calls = []
 windows = SimpleNamespace(
     LK_LOCK=1,
+    LK_NBLCK=3,
     LK_UNLCK=2,
     locking=lambda descriptor, mode, length: calls.append((mode, length)),
 )
@@ -66,7 +238,7 @@ try:
             raise RuntimeError("interrupted")
 except RuntimeError:
     pass
-assert calls == [(windows.LK_LOCK, 1), (windows.LK_UNLCK, 1)], calls
+assert calls == [(windows.LK_NBLCK, 1), (windows.LK_UNLCK, 1)], calls
 assert (store.root / ".store.lock").read_bytes() == b"\\0"
 module._sync_directory(store.root)
 `);

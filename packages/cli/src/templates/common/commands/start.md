@@ -44,6 +44,27 @@ From Step 1 you know the current task and status. Check the task directory:
   ```
 - **No active task** → classify first. For simple conversation / small task, ask only whether this turn should create a Trellis task. For complex work, ask whether you may create a Trellis task and enter planning. If the user says no, skip Trellis for this session.
 
+When a task has been selected, establish the exact current-session binding
+before continuing work:
+
+```bash
+{{PYTHON_CMD}} ./.trellis/scripts/task.py start <task-dir> --bind-only
+```
+
+`--bind-only` records the selected task for this session without changing its
+status or granting implementation authorization. It fails when the host has
+not supplied a verifiable session identity. Use the normal `start <task-dir>`
+command when the session is ready to activate implementation; use
+`--allow-unbound` only as an explicit degraded mode, with the understanding
+that memory events remain unassigned. Do not infer a task from the current
+directory, the newest task, or a sole historical session.
+
+If automatic memory hooks or organization are unavailable, use the explicit
+scoped recovery command from `continue.md`. Treat its output as evidence only:
+select an earlier source by all six scope fields, inspect the first justified
+action and approval limits, and never advance task state or grant publication
+permission from recovery alone.
+
 ---
 
 ## Skill routing (quick reference)

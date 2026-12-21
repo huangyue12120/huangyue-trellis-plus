@@ -7,12 +7,15 @@ import importlib
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .adapters import HOOK_KINDS, CodexTrellisAdapter
 from .store import EventScope, MemoryStore, StoreError
+from .diagnostics import HookDiagnostic, diagnostic_summary, identity_hash
+from .governance import collection_policy, govern_hook
 
 
 def read_document(path: Path) -> dict[str, Any]:
@@ -37,6 +40,7 @@ class HookSettings:
     enabled: bool
     max_chars: int
     sessions: dict[str, Any]
+    collection: dict[str, Any] = field(default_factory=collection_policy)
 
     @classmethod
     def load(cls, root: Path | str, store: str | None = None) -> HookSettings:
@@ -56,7 +60,7 @@ class HookSettings:
             root, _text(config.get("project_id"), "project_id"),
             _text(config.get("worktree_id"), "worktree_id"),
             (root / Path(_text(location, "store")).expanduser()).resolve(),
-            enabled, budget, sessions,
+            enabled, budget, sessions, collection_policy(config.get("collection")),
         )
 
     def scope(self, session_id: str, agent_id: str, task_id: str) -> EventScope:
@@ -106,9 +110,85 @@ class HookSettings:
         return directory, source_scope
 
 
+@dataclass(frozen=True)
+class _HookCapture:
+    name: str
+    task_id: str
+    task_dir: Path | None
+    source_scope: EventScope | None
+    parent_agent_id: str | None
+    adapter: CodexTrellisAdapter
+    receipt: Any
+
+
+@lru_cache(maxsize=1)
+def _diagnostic_runtime_hash() -> str:
+    try:
+        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    except OSError:
+        return "unknown"
+
+
 def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str, Any]:
+    diagnostic = HookDiagnostic(settings.store, envelope)
+    diagnostic.metadata.update({
+        "runtime_hash": _diagnostic_runtime_hash(),
+        "project_hash": identity_hash(settings.project_id),
+        "worktree_hash": identity_hash(settings.worktree_id),
+        "timing_boundary": "automatic_hook_only",
+    })
     if not settings.enabled:
+        diagnostic.mark("disabled")
         return {}
+    try:
+        diagnostic.mark("store_initializing")
+        event_name = envelope.get("hook_event_name")
+        deadline = diagnostic.started + (3.0 if event_name == "SessionEnd" else 9.0)
+        store = MemoryStore(settings.store, deadline=deadline)
+        diagnostic.mark("lock_pending")
+        with store.transaction():
+            diagnostic.mark("lock_acquired")
+            capture = _automatic_hook(settings, envelope, store, diagnostic)
+        if capture.name == "SessionEnd":
+            diagnostic.mark("derived_work_deferred", durable=True,
+                            cursor=capture.receipt.event.store_sequence,
+                            quality=capture.receipt.quality)
+            diagnostic.mark("deferred_with_lag", durable=True,
+                            cursor=capture.receipt.event.store_sequence,
+                            quality=capture.receipt.quality)
+            return {}
+        try:
+            result = _maintain_hook(
+                settings, capture.adapter, envelope, capture.task_dir, capture.source_scope,
+                capture.parent_agent_id, capture.receipt.quality, diagnostic,
+            )
+        except (StoreError, OSError, ValueError) as error:
+            diagnostic.mark(
+                "checkpoint_lag", durable=True, cursor=capture.receipt.event.store_sequence,
+                error=error,
+            )
+            if capture.name in {"SessionStart", "SubagentStart"}:
+                result = {"hookSpecificOutput": {"hookEventName": capture.name, "additionalContext":
+                        f"Memory recovery unknown; task={capture.task_id}; durable event={capture.receipt.event.event_id}; checkpoint lag. Authority unknown; capture may be ambiguous."}}
+            else:
+                result = {}
+        context = result.get("hookSpecificOutput", {}).get("additionalContext")
+        if isinstance(context, str):
+            diagnostic.metadata.update({
+                "recovery_output_state": "generated",
+                "recovery_output_chars": len(context),
+                "recovery_output_hash": identity_hash(context),
+            })
+        diagnostic.mark("complete")
+        return result
+    except Exception as error:
+        diagnostic.mark("failed_unknown", error=error)
+        raise
+
+
+def _automatic_hook(settings: HookSettings, envelope: dict[str, Any], store: MemoryStore,
+                    diagnostic: HookDiagnostic) -> _HookCapture:
+    diagnostic.mark("binding_pending")
     name = envelope.get("hook_event_name")
     if not isinstance(name, str) or name not in HOOK_KINDS:
         raise StoreError("unsupported hook event")
@@ -125,15 +205,61 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
     task_dir, source_scope = settings.task(session_id)
     task_id = read_document(task_dir / "task.json")["id"] if task_dir is not None else "__unassigned__"
     scope = settings.scope(session_id, agent_id, task_id)
-    adapter = CodexTrellisAdapter(MemoryStore(settings.store), scope)
+    diagnostic.metadata.update({
+        "binding": "resolved" if task_dir is not None else "unassigned",
+        "binding_source": "configured" if settings.sessions.get(session_id, {}).get("task_path") else "trellis_session",
+        "scope_hash": identity_hash(scope.as_dict()),
+        "effective_parent_hash": identity_hash(parent_agent_id) if parent_agent_id else None,
+        "source_scope_hash": identity_hash(source_scope.as_dict()) if source_scope else None,
+        "source_selection": "explicit" if source_scope else "same_scope",
+    })
+    adapter = CodexTrellisAdapter(store, scope)
     encoded = json.dumps(envelope, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
     key = envelope.get("event_id")
     if key is not None:
         key = _text(key, "hook event_id")
     else:
         key = "envelope:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    adapter.capture_hook(envelope, idempotency_key=key, worktree_root=settings.root,
-                         parent_agent_id=parent_agent_id)
+    from .contracts import Coverage
+    diagnostic.mark("capture_pending")
+    governed, collection_gaps = govern_hook(envelope, settings.collection)
+    receipt = adapter.capture_hook_receipt(governed, idempotency_key=key, worktree_root=settings.root,
+                                           parent_agent_id=parent_agent_id,
+                                           coverage=Coverage(gaps=collection_gaps,
+                                                             original_available=not collection_gaps))
+    diagnostic.metadata.update({
+        "receipt_status": receipt.status,
+        "receipt_event_hash": identity_hash(receipt.event.event_id),
+        "idempotency_key_hash": identity_hash(receipt.event.idempotency_key),
+        "collection_gap_count": len(collection_gaps),
+    })
+    diagnostic.mark("persisted", durable=True, cursor=receipt.event.store_sequence, quality=receipt.quality)
+    return _HookCapture(
+        name=name,
+        task_id=task_id,
+        task_dir=task_dir,
+        source_scope=source_scope,
+        parent_agent_id=parent_agent_id,
+        adapter=adapter,
+        receipt=receipt,
+    )
+
+
+def _maintain_hook(settings: HookSettings, adapter: CodexTrellisAdapter, envelope: dict[str, Any],
+                   task_dir: Path | None, source_scope: EventScope | None,
+                   parent_agent_id: str | None, quality: str, diagnostic: HookDiagnostic) -> dict[str, Any]:
+    import time
+
+    name = envelope["hook_event_name"]
+    session_id = adapter.scope.session_id
+    task_id = adapter.scope.task_id
+    scope = adapter.scope
+    if name == "SessionEnd":
+        diagnostic.mark("derived_work_deferred", durable=True)
+        return {}
+    diagnostic.mark("snapshot_pending", durable=True)
+    if time.monotonic() - diagnostic.started >= 9.0:
+        raise StoreError("derived work budget exhausted")
     if task_dir is None:
         adapter.capture(
             source="manual", kind="gap", idempotency_key="task-binding-missing",
@@ -143,13 +269,102 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
         print(f"agent-memory: session {session_id} has no explicit task; event stored as __unassigned__", file=sys.stderr)
     else:
         adapter.capture_trellis_task(worktree_root=settings.root, task_path=task_dir)
-    adapter.sync_checkpoint()
+    diagnostic.mark("snapshot", durable=True)
+    diagnostic.mark("checkpoint_pending", durable=True)
+    previous = adapter.store.load_checkpoint(scope)
+    gaps = tuple(previous.gaps) if previous else ()
+    ambiguity = {"gap_kind": "capture:ambiguous"}
+    if quality == "ambiguous" and ambiguity not in gaps:
+        gaps += (ambiguity,)
+    checkpoint = adapter.sync_checkpoint(gaps=gaps)
+    diagnostic.metadata.update({
+        "checkpoint_persisted_cursor": checkpoint.last_persisted_event_cursor,
+        "semantic_cursor": checkpoint.last_semantic_cursor,
+        "semantic_backlog": checkpoint.last_persisted_event_cursor - checkpoint.last_semantic_cursor,
+    })
+    diagnostic.mark("checkpoint", durable=True)
     if name in {"SessionStart", "SubagentStart"}:
+        diagnostic.metadata["recovery_attempted"] = True
+        diagnostic.mark("recovery_pending", durable=True)
+        source_selection = "explicit" if source_scope else "same_scope"
         if source_scope is None and name == "SubagentStart" and task_dir is not None:
             source_scope = settings.scope(session_id, _text(parent_agent_id, "parent_agent_id"), task_id)
-        context = adapter.recovery_view(source_scope=source_scope, recent_limit=64).render(max_chars=settings.max_chars)
+            source_selection = "parent"
+        diagnostic.metadata.update({
+            "recovery_attempted": True,
+            "source_scope_hash": identity_hash((source_scope or scope).as_dict()),
+            "source_selection": source_selection,
+        })
+        view = adapter.recovery_view(source_scope=source_scope, recent_limit=64)
+        context = view.render(max_chars=settings.max_chars)
+        diagnostic.metadata.update({
+            "recovery_output_state": "generated",
+            "recovery_output_chars": len(context),
+            "recovery_output_hash": identity_hash(context),
+            "recovery_persisted_cursor": view.persisted_cursor,
+            "recovery_semantic_cursor": view.checkpoint.last_semantic_cursor if view.checkpoint else 0,
+        })
+        diagnostic.mark("recovery", durable=True)
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}
     return {}
+
+
+def _runtime_build_identity() -> dict[str, Any]:
+    runtime_root = Path(__file__).resolve().parent
+    manifest_path = runtime_root / "build-manifest.json"
+    identity: dict[str, Any] = {
+        "status": "unknown",
+        "manifest": str(manifest_path),
+        "version": "unknown",
+        "commit": "unknown",
+        "dirty": "unknown",
+        "build_id": "unknown",
+        "mismatches": [],
+    }
+    if not manifest_path.is_file():
+        identity["reason"] = "manifest_missing"
+        return identity
+    try:
+        manifest = read_document(manifest_path)
+    except (OSError, ValueError, StoreError) as error:
+        identity["reason"] = f"manifest_invalid:{error}"
+        return identity
+    if manifest.get("schema_version") != 1 or not isinstance(manifest.get("scripts"), dict):
+        identity["reason"] = "manifest_invalid:schema"
+        return identity
+    for name in ("version", "commit", "build_id"):
+        value = manifest.get(name)
+        if isinstance(value, str) and value:
+            identity[name] = value
+    dirty = manifest.get("dirty")
+    if type(dirty) is bool:
+        identity["dirty"] = dirty
+    expected = manifest["scripts"]
+    observed: dict[str, str] = {}
+    mismatches: list[dict[str, str]] = []
+    for relative, digest in expected.items():
+        if not isinstance(relative, str) or not isinstance(digest, str):
+            mismatches.append({"path": str(relative), "reason": "invalid_entry"})
+            continue
+        candidate = (runtime_root / relative).resolve()
+        if not candidate.is_relative_to(runtime_root) or not candidate.is_file():
+            mismatches.append({"path": relative, "reason": "missing"})
+            continue
+        observed[relative] = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        if observed[relative] != digest:
+            mismatches.append({"path": relative, "reason": "hash_mismatch"})
+    actual_paths = {
+        path.relative_to(runtime_root).as_posix()
+        for path in runtime_root.rglob("*.py")
+        if "__pycache__" not in path.parts
+    }
+    for relative in sorted(actual_paths - set(expected)):
+        mismatches.append({"path": relative, "reason": "unlisted"})
+    for relative in sorted(set(expected) - set(observed) - {item["path"] for item in mismatches}):
+        mismatches.append({"path": relative, "reason": "unreadable"})
+    identity["mismatches"] = mismatches
+    identity["status"] = "verified" if not mismatches else "mismatch"
+    return identity
 
 
 def doctor(settings: HookSettings, session_id: str | None = None) -> dict[str, Any]:
@@ -193,6 +408,7 @@ def doctor(settings: HookSettings, session_id: str | None = None) -> dict[str, A
     project = projects.get(str(settings.root), {})
     if not isinstance(project, dict):
         raise StoreError("Codex project trust configuration must be a TOML table")
+    runtime_build = _runtime_build_identity()
     return {
         "enabled": settings.enabled, "project_id": settings.project_id,
         "worktree_id": settings.worktree_id, "store": str(settings.store),
@@ -205,7 +421,9 @@ def doctor(settings: HookSettings, session_id: str | None = None) -> dict[str, A
         "session_id": session_id, "task_path": str(task_dir) if task_dir else None,
         "scope": scope.as_dict() if scope else None,
         "source_scope": source.as_dict() if source else None,
-        "gaps": ["semantic_projection_not_implemented", "trellis_channel_not_connected",
+        "runtime_build": runtime_build,
+        "diagnostics": diagnostic_summary(settings.store),
+        "gaps": ["trellis_channel_not_connected",
                  "subagent_transcript_not_collected", "current_verification_unknown"],
         "manual_recovery": "python3 -m agent_memory --store STORE --scope scope.json recover",
     }

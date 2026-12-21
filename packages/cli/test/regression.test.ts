@@ -1409,6 +1409,13 @@ describe("regression: JSON read/write failure reporting", () => {
         ]).status,
       ).toBe(0);
 
+      const childJson = readTaskJson(childName);
+      childJson.status = "completed";
+      fs.writeFileSync(
+        taskJsonPath(childName),
+        `${JSON.stringify(childJson, null, 2)}\n`,
+        "utf-8",
+      );
       fs.chmodSync(taskDir(childName), 0o555);
       try {
         const r = runTask(["archive", parentName, "--no-commit"]);
@@ -1452,6 +1459,15 @@ describe("regression: JSON read/write failure reporting", () => {
       createTask("Kid B", "kid-b", parentName);
       const firstChild = `${datePrefix}-kid-a`;
       const failingChild = `${datePrefix}-kid-b`;
+      for (const childName of [firstChild, failingChild]) {
+        const childJson = readTaskJson(childName);
+        childJson.status = "completed";
+        fs.writeFileSync(
+          taskJsonPath(childName),
+          `${JSON.stringify(childJson, null, 2)}\n`,
+          "utf-8",
+        );
+      }
 
       // Archive walks `children` in order, so pin the order: the failing
       // child has to come second, after `kid-a` has already lost its link.
@@ -1574,7 +1590,7 @@ describe("regression: JSON read/write failure reporting", () => {
     expect(r.stderr).toContain("not valid JSON");
   });
 
-  it("[audit] start still activates a task with a corrupt task.json but says why status and branch stayed", () => {
+  it("[audit] start refuses a corrupt task.json without activating the task", () => {
     const env = { TRELLIS_CONTEXT_ID: "json-io-start" };
     expect(
       runTask(
@@ -1594,12 +1610,15 @@ describe("regression: JSON read/write failure reporting", () => {
     fs.writeFileSync(taskJsonPath(name), "{ not json");
 
     const r = runTask(["start", name], env);
-    // Tolerant: the session pointer is the point of the command.
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("Current task set to");
-    // Observable: without this the absent status line reads as "not in planning".
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain("Current task set to");
     expect(r.stderr).toContain("not valid JSON");
-    expect(r.stderr).toContain("task.json not updated");
+    expect(
+      fs.existsSync(
+        path.join(tmpDir, ".trellis", ".runtime", "sessions", "json-io-start.json"),
+      ),
+    ).toBe(false);
+    expect(fs.readFileSync(taskJsonPath(name), "utf-8")).toBe("{ not json");
   });
 
   it("[audit] current --json carries a read-failure signal and stays silent when healthy", () => {
@@ -2944,16 +2963,12 @@ describe("regression: current-task path normalization", () => {
     return content ?? "";
   }
 
-  it("[session-current-task] task.py start without context key enters degraded mode (returns 0, no pointer)", () => {
-    // 0.5.3 hotfix: task.py start no longer hard-fails when no session identity
-    // is available (Windows + Claude Code, --continue resume, etc.). Instead it
-    // prints a degraded-mode warning and returns 0 so the AI workflow can
-    // proceed.
+  it("[session-current-task] task.py start with --allow-unbound enters degraded mode without a pointer", () => {
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
     const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")}`,
+      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")} --allow-unbound`,
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -2987,7 +3002,7 @@ describe("regression: current-task path normalization", () => {
     expect(taskJson.status).toBe("in_progress");
   });
 
-  it("[session-current-task] task.py start in degraded mode flips planning → in_progress", () => {
+  it("[session-current-task] task.py start with --allow-unbound flips planning → in_progress", () => {
     // Verify the status flip path of degraded mode by setting up a task with
     // status=planning explicitly, then asserting the flip happened without a
     // session identity being available.
@@ -3005,7 +3020,7 @@ describe("regression: current-task path normalization", () => {
 
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
     const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")}`,
+      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")} --allow-unbound`,
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -3834,7 +3849,7 @@ print(json.dumps({
     });
   });
 
-  it("[grok] task.py start ignores GROK_SESSION_ID and enters degraded mode", () => {
+  it("[grok] task.py start with --allow-unbound ignores GROK_SESSION_ID and enters degraded mode", () => {
     // GROK_SESSION_ID is a real Grok Build env var, but it is only injected
     // into hook script processes (confirmed against docs.x.ai and a real
     // `grok -p` run: the bash-tool subprocess that actually runs task.py only
@@ -3845,7 +3860,7 @@ print(json.dumps({
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
     const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")} --allow-unbound`,
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3889,7 +3904,7 @@ print(json.dumps({
     expect(context.current_task).toBe(".trellis/tasks/issue-106");
   });
 
-  it("[session-current-task] task.py start ignores OPENCODE_RUN_ID and enters degraded mode", () => {
+  it("[session-current-task] task.py start with --allow-unbound ignores OPENCODE_RUN_ID and enters degraded mode", () => {
     // Inverted from "uses OPENCODE_RUN_ID" on 2026-08-05. All three declared
     // OpenCode names (OPENCODE_SESSION_ID / OPENCODE_SESSIONID /
     // OPENCODE_RUN_ID) are absent from OpenCode 1.18.13's source and from the
@@ -3902,7 +3917,7 @@ print(json.dumps({
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
     const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")} --allow-unbound`,
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -5181,12 +5196,18 @@ print(json.dumps({
         ),
       ).toHaveLength(2);
 
-      const startOutput = execSync(
-        `${pythonCmd} ${JSON.stringify(path.join(tmpDir, ".trellis", "scripts", "task.py"))} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+      const startResult = spawnSync(
+        pythonCmd,
+        [
+          path.join(tmpDir, ".trellis", "scripts", "task.py"),
+          "start",
+          ".trellis/tasks/issue-106",
+        ],
         { cwd: tmpDir, encoding: "utf-8", env: hookEnv() },
       );
-      // Degraded, never a guess: two candidate keys means neither wins.
-      expect(startOutput).not.toContain("Source: session:");
+      expect(startResult.status).not.toBe(0);
+      expect(startResult.stdout).toContain("session identity unavailable");
+      expect(startResult.stdout).not.toContain("Source: session:");
       expect(
         fs.existsSync(path.join(tmpDir, ".trellis", ".runtime", "sessions")),
       ).toBe(false);
