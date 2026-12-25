@@ -28,6 +28,43 @@ describe("AgentMemory portable Python runtime", () => {
     expect(result.status).toBe(0);
   }
 
+  it("#16 rejects unsafe v0.3 engineering actions in both runtimes", () => {
+    const fixture = path.join(__dirname, "agent-memory-security.py");
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      const result = spawnSync(PYTHON, [fixture], {
+        encoding: "utf-8",
+        env: { ...process.env, PYTHONPATH: scripts },
+        timeout: 30000,
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      expect(result.stderr, `${scripts} stderr`).toBe("");
+      expect(result.status, `${scripts} stdout=${result.stdout}`).toBe(0);
+    }
+  }, 65000);
+
+  it("#15 covers the v0.3 engineering, E1/E2, and handoff fixtures in both runtimes", () => {
+    const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");
+    const fixtures = [
+      ["agent-memory-engineering.py"],
+      ["agent-memory-faults.py", "validated-snapshot"],
+      ["agent-memory-e2e.py"],
+      ["agent-memory-handoff.py"],
+    ];
+    for (const scripts of [SCRIPTS, sourceScripts]) {
+      for (const fixtureArgs of fixtures) {
+        const fixture = path.join(__dirname, fixtureArgs[0]);
+        const result = spawnSync(PYTHON, [fixture, ...fixtureArgs.slice(1)], {
+          encoding: "utf-8",
+          env: { ...process.env, PYTHONPATH: scripts },
+          timeout: 30000,
+        });
+        expect(result.stderr, `${fixtureArgs.join(" ")} stderr`).toBe("");
+        expect(result.status, `${fixtureArgs.join(" ")} stdout=${result.stdout}`).toBe(0);
+      }
+    }
+  }, 120000);
+
   it("#9 durable duplicate retries and ambiguity survive both runtime copies", () => {
     const fixture = path.join(__dirname, "agent-memory-faults.py");
     const sourceScripts = path.resolve(SCRIPTS, "../../../../../..", ".trellis/scripts");

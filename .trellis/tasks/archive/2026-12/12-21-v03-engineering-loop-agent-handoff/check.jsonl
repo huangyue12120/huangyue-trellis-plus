@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-21-v03-engineering-loop-agent-handoff/prd.md", "reason": "acceptance criteria for E1, E2 and handoff reliability"}
+{"file": ".trellis/tasks/12-21-v03-engineering-loop-agent-handoff/design.md", "reason": "negative cases and state transition invariants"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "required project checks"}
+{"file": ".trellis/spec/cli/unit-test/conventions.md", "reason": "test isolation and assertion conventions"}

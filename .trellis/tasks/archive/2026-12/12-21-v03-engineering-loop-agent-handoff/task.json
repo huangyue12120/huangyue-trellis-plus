@@ -1,0 +1,28 @@
+{
+  "id": "v03-engineering-loop-agent-handoff",
+  "name": "v03-engineering-loop-agent-handoff",
+  "title": "AgentMemory v0.3 完整工程闭环与多 Agent 接力",
+  "description": "按 roadmap.md 实现 v0.3 的 E1/E2 交付闭环、记忆归属恢复和受控多 Agent 交接验证。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "cli",
+  "priority": "P2",
+  "creator": "huangyue12120",
+  "assignee": "huangyue12120",
+  "createdAt": "2026-12-21",
+  "completedAt": "2026-12-25",
+  "branch": "v0.3-dev",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-25-v03-acceptance-completion"
+  ],
+  "parent": "12-11-final-vision-redesign",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

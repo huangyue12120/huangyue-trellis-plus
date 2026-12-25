@@ -9,6 +9,7 @@ from .store import (
 )
 from .adapters import AdapterCapabilities, CodexTrellisAdapter, RecoveryView
 from .semantic import SemanticProjection, project_events
+from .executor import ClaimConflict, EngineeringExecutor, ExecutorError, ExecutorResult
 from .contracts import (
     CaptureReceipt,
     Coverage,
@@ -37,4 +38,8 @@ __all__ = [
     "ScopeBinding",
     "SourceRef",
     "codex_manifest",
+    "EngineeringExecutor",
+    "ExecutorError",
+    "ClaimConflict",
+    "ExecutorResult",
 ]

@@ -1,0 +1,9 @@
+{"file":".trellis/spec/backend/memory-contracts.md","reason":"Durable events, six-field attribution, idempotency, checkpoint bounds, recovery gaps, and v0.2 compatibility."}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"Python runtime conventions, bounded subprocesses, and byte-identical source/template script trees."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Atomic state writes, path containment, preservation of user-owned data, and twin synchronization."}
+{"file":".trellis/spec/cli/backend/error-handling.md","reason":"Observable mutation failures and CLI error boundaries without false success."}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Independent behavior assertions, exact regression entry paths, and isolated environments."}
+{"file":".trellis/spec/cli/unit-test/mock-strategies.md","reason":"Real filesystem and process fixtures with minimal mocking."}
+{"file":".trellis/spec/cli/unit-test/integration-patterns.md","reason":"Disposable repository tests with real observable outcomes and bounded cleanup."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Keep structured evidence, persistence, engineering projection, CLI, and recovery contracts aligned."}
+{"file":".trellis/tasks/12-25-v03-acceptance-completion/research/current-coverage.md","reason":"Static direct-assertion inventory, uncovered parent criteria, and limits; not proof of current tests passing."}

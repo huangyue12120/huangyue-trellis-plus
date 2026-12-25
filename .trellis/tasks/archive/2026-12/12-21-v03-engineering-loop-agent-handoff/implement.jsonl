@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-21-v03-engineering-loop-agent-handoff/prd.md", "reason": "v0.3 requirements and acceptance criteria"}
+{"file": ".trellis/tasks/12-21-v03-engineering-loop-agent-handoff/design.md", "reason": "executor, handoff, evidence and compatibility design"}
+{"file": ".trellis/spec/backend/memory-contracts.md", "reason": "scope, durability and recovery invariants"}
+{"file": ".trellis/spec/cli/backend/commands-channel.md", "reason": "existing multi-agent channel protocol patterns"}

@@ -1,0 +1,9 @@
+{"file":".trellis/spec/backend/memory-contracts.md","reason":"Review scope isolation, provenance, duplicate receipts, persistence, restart, and compatibility invariants."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Current memory-runtime checks and required fault semantics rather than historical prototype commands."}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Focused and broad quality gates with failures classified rather than waived."}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"Verify Python semantics, subprocess boundaries, and source/template byte equivalence."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Check atomic writes, existing local changes, temporary-workspace containment, and cleanup."}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Require non-tautological negative regressions, real entry-path checks, and environment isolation."}
+{"file":".trellis/spec/cli/unit-test/mock-strategies.md","reason":"Distinguish controlled fixture coverage from actual host or model behavior."}
+{"file":".trellis/spec/guides/index.md","reason":"Cross-layer, reuse, cross-platform, and verification-of-review-finding guardrails."}
+{"file":".trellis/tasks/12-25-v03-acceptance-completion/research/current-coverage.md","reason":"Review only genuine coverage additions and preserve known gaps in the acceptance matrix."}

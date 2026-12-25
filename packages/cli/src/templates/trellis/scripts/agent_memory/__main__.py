@@ -8,6 +8,7 @@ from .store import EventScope, MemoryStore, StoreError
 from .runtime import HookSettings, automatic_hook, doctor
 from .install import install
 from .diagnostics import diagnostic_summary
+from .executor import EngineeringExecutor, ExecutorResult
 
 def _document(path: str) -> dict:
     value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
@@ -29,6 +30,17 @@ def main(argv: list[str] | None = None) -> int:
     setup = commands.add_parser("install"); setup.add_argument("--worktree-root", default="."); setup.add_argument("--project-id", required=True); setup.add_argument("--worktree-id", required=True)
     capabilities = commands.add_parser("capabilities"); capabilities.add_argument("--input", default="-")
     commands.add_parser("manifest")
+    engineering = commands.add_parser("engineering-record")
+    engineering.add_argument("--input", default="-"); engineering.add_argument("--evidence-type", required=True)
+    engineering.add_argument("--key", required=True); engineering.add_argument("--state")
+    transition = commands.add_parser("engineering-transition")
+    transition.add_argument("--input", default="-"); transition.add_argument("--target-state", required=True); transition.add_argument("--key", required=True)
+    handoff = commands.add_parser("engineering-handoff")
+    handoff.add_argument("--input", default="-"); handoff.add_argument("--action", required=True); handoff.add_argument("--target-agent-id"); handoff.add_argument("--key", required=True)
+    resume = commands.add_parser("engineering-resume")
+    resume.add_argument("--input", default="-"); resume.add_argument("--key", required=True)
+    commands.add_parser("engineering-status")
+    commands.add_parser("engineering-recover")
     snapshot = commands.add_parser("trellis"); snapshot.add_argument("--worktree-root", required=True); snapshot.add_argument("--task-path", required=True)
     recover = commands.add_parser("recover"); recover.add_argument("--source-scope"); recover.add_argument("--max-chars", type=int, default=6000); recover.add_argument("--recent-limit", type=int, default=12)
     hook = commands.add_parser("hook"); hook.add_argument("--input", default="-"); hook.add_argument("--key", required=True); hook.add_argument("--worktree-root", required=True); hook.add_argument("--source-scope"); hook.add_argument("--parent-agent-id"); hook.add_argument("--max-chars", type=int, default=6000)
@@ -49,7 +61,21 @@ def main(argv: list[str] | None = None) -> int:
                 result = automatic_hook(settings, _document(args.input)) if args.command == "auto-hook" else doctor(settings, args.session_id)
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
-        if args.command == "capture":
+        executor = EngineeringExecutor(adapter)
+        if args.command == "engineering-record":
+            result = executor.record(args.evidence_type, _document(args.input), idempotency_key=args.key, state=args.state)
+        elif args.command == "engineering-transition":
+            result = executor.transition(args.target_state, data=_document(args.input), idempotency_key=args.key)
+        elif args.command == "engineering-handoff":
+            result = executor.handoff(args.action, target_agent_id=args.target_agent_id,
+                                      data=_document(args.input), idempotency_key=args.key)
+        elif args.command == "engineering-resume":
+            result = executor.resume(idempotency_key=args.key, data=_document(args.input))
+        elif args.command == "engineering-status":
+            result = executor.status()
+        elif args.command == "engineering-recover":
+            result = executor.recovery()
+        elif args.command == "capture":
             receipt = adapter.capture_receipt(source="manual", kind=args.kind, payload=_document(args.input), idempotency_key=args.key); result = receipt.to_record()
         elif args.command == "sync": result = adapter.sync_checkpoint().to_record()
         elif args.command == "semantic": result = adapter.replay_semantics().to_record()
@@ -69,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
             source = EventScope.from_mapping(_document(args.source_scope)) if getattr(args, "source_scope", None) else None
             if args.command == "recover": print(adapter.recovery_view(source_scope=source, recent_limit=args.recent_limit).render(max_chars=args.max_chars)); return 0
             result = adapter.handle_hook(_document(args.input), idempotency_key=args.key, worktree_root=args.worktree_root, source_scope=source, parent_agent_id=args.parent_agent_id, max_chars=args.max_chars)
+        if isinstance(result, ExecutorResult):
+            result = result.to_record()
         print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
     except Exception as error:
         if args.command == "auto-hook":

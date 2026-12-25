@@ -8,6 +8,45 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 
+ENGINEERING_EVIDENCE_TYPES = (
+    "requirement",
+    "plan",
+    "approval",
+    "implementation",
+    "verification_started",
+    "verification_result",
+    "spec_review",
+    "acceptance",
+    "delivery",
+    "handoff",
+    "gap",
+)
+
+ENGINEERING_STATES = (
+    "planned",
+    "approved",
+    "claimed",
+    "implementing",
+    "verifying",
+    "reviewed",
+    "accepted",
+    "delivered",
+    "blocked",
+    "unknown",
+    "interrupted",
+)
+
+HANDOFF_ACTIONS = (
+    "offer",
+    "claim",
+    "ack",
+    "progress",
+    "interrupt",
+    "resume",
+    "complete",
+)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -22,6 +61,27 @@ def _mapping(value: Any, name: str) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError(f"{name} must be an object")
     return dict(value)
+
+
+def validate_engineering_evidence_type(value: Any) -> str:
+    evidence_type = _text(value, "evidence_type")
+    if evidence_type not in ENGINEERING_EVIDENCE_TYPES:
+        raise ValueError(f"unsupported engineering evidence type: {evidence_type}")
+    return evidence_type
+
+
+def validate_engineering_state(value: Any) -> str:
+    state = _text(value, "engineering state")
+    if state not in ENGINEERING_STATES:
+        raise ValueError(f"unsupported engineering state: {state}")
+    return state
+
+
+def validate_handoff_action(value: Any) -> str:
+    action = _text(value, "handoff action")
+    if action not in HANDOFF_ACTIONS:
+        raise ValueError(f"unsupported handoff action: {action}")
+    return action
 
 
 @dataclass(frozen=True)
