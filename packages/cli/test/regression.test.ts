@@ -12328,7 +12328,11 @@ describe("regression: a linked worktree inherits developer identity", () => {
       ["inherited", "main-dev"],
     ]);
 
-    const started = runTask(worktreeDir, ["start", `${datePrefix}-inherited`]);
+    const started = runTask(
+      worktreeDir,
+      ["start", `${datePrefix}-inherited`],
+      { TRELLIS_CONTEXT_ID: "worktree-identity" },
+    );
     expect(started.status, started.stderr).toBe(0);
 
     // Inheritance is read-only: copying the file in would go stale and shadow
