@@ -51,6 +51,7 @@ vi.mock("giget", async () => {
 // === Imports ===
 
 import { init } from "../../src/commands/init.js";
+import { diagnose } from "../../src/commands/diagnose.js";
 import {
   update,
   classifyMigrations,
@@ -75,6 +76,12 @@ import {
   collectSkillTemplates,
 } from "../../src/configurators/shared.js";
 import { AI_TOOLS } from "../../src/types/ai-tools.js";
+import {
+  createInitialReleaseState,
+  readReleaseBackupManifest,
+  readReleaseState,
+  writeReleaseState,
+} from "../../src/utils/release-state.js";
 
 // Inherited upstream update behavior is exercised through explicit injected
 // dependencies. This keeps the product build's version/module state intact
@@ -156,6 +163,26 @@ describe("update() integration", () => {
     const fullPath = projectFile(relativePath);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     fs.writeFileSync(fullPath, content, "utf-8");
+  }
+
+  function snapshotProject(): Map<string, string> {
+    const files = new Map<string, string>();
+    const directories = [tmpDir];
+    while (directories.length > 0) {
+      const directory = directories.pop();
+      if (!directory) continue;
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) directories.push(fullPath);
+        else {
+          files.set(
+            path.relative(tmpDir, fullPath),
+            fs.readFileSync(fullPath).toString("base64"),
+          );
+        }
+      }
+    }
+    return files;
   }
 
   /**
@@ -1113,6 +1140,257 @@ describe("update() integration", () => {
 
     const content = fs.readFileSync(gitattributesPath, "utf-8");
     expect(content).toContain(".trellis/workspace/*/journal-*.md merge=union");
+  });
+
+  it("[release-state] refuses an unfinished update without a recoverable backup", async () => {
+    await setupProject();
+
+    const gitattributesPath = path.join(tmpDir, ".gitattributes");
+    fs.rmSync(gitattributesPath, { force: true });
+    const state = {
+      ...createInitialReleaseState(UPSTREAM_VERSION),
+      status: "in_progress" as const,
+      phase: "template-writes",
+      backupPath: null,
+      startedAt: "2026-12-26T10:00:00.000Z",
+      completedAt: null,
+      error: "simulated interruption",
+    };
+    writeReleaseState(tmpDir, state);
+
+    await update({ force: true }, UPSTREAM_UPDATE);
+
+    expect(fs.existsSync(gitattributesPath)).toBe(false);
+    expect(readReleaseState(tmpDir)).toEqual({
+      status: "valid",
+      state,
+      error: null,
+    });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain(
+      "no recoverable backup",
+    );
+  });
+
+  it("[release-state] refuses a ready state whose version does not match the project", async () => {
+    await setupProject();
+
+    const gitattributesPath = path.join(tmpDir, ".gitattributes");
+    fs.rmSync(gitattributesPath, { force: true });
+    const state = createInitialReleaseState("0.5.0");
+    writeReleaseState(tmpDir, state);
+
+    await update({ force: true }, UPSTREAM_UPDATE);
+
+    expect(fs.existsSync(gitattributesPath)).toBe(false);
+    expect(readReleaseState(tmpDir)).toEqual({
+      status: "valid",
+      state,
+      error: null,
+    });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain(
+      "does not match installed project version",
+    );
+  });
+
+  it.each([
+    {
+      title: "release schema",
+      relativePath: ".trellis/.release-state.json",
+      changes: { schemaVersion: 2 },
+      diagnostic: "Release state schema is unsupported or invalid",
+    },
+    {
+      title: "release distribution",
+      relativePath: ".trellis/.release-state.json",
+      changes: { distribution: "other-product" },
+      diagnostic: "Cross-distribution recovery is not supported",
+    },
+    {
+      title: "distribution identity schema",
+      relativePath: ".trellis/.distribution.json",
+      changes: { schema_version: 2 },
+      diagnostic: "Cross-distribution migration is not supported",
+    },
+    {
+      title: "distribution identity package",
+      relativePath: ".trellis/.distribution.json",
+      changes: { package_name: "other-product" },
+      diagnostic: "Cross-distribution migration is not supported",
+    },
+  ])(
+    "[release-state] refuses incompatible $title without writing project files",
+    async ({ relativePath, changes, diagnostic }) => {
+      await setupProject();
+
+      const original =
+        relativePath === ".trellis/.release-state.json"
+          ? createInitialReleaseState(UPSTREAM_VERSION)
+          : (JSON.parse(readProjectFile(relativePath)) as Record<
+              string,
+              unknown
+            >);
+      writeProjectFile(
+        relativePath,
+        JSON.stringify({ ...original, ...changes }),
+      );
+      fs.rmSync(projectFile(".gitattributes"), { force: true });
+      const before = snapshotProject();
+
+      await update({ force: true }, UPSTREAM_UPDATE);
+
+      expect(snapshotProject()).toEqual(before);
+      expect(
+        fs
+          .readdirSync(projectFile(DIR_NAMES.WORKFLOW))
+          .filter((entry) => entry.startsWith(".backup-")),
+      ).toEqual([]);
+      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain(
+        diagnostic,
+      );
+    },
+  );
+
+  it("[release-state] diagnoses a failed migration and safely retries with the original backup", async () => {
+    await setupProject();
+
+    const legacyPath = `${PATHS.SCRIPTS}/feature.sh`;
+    const migratedPath = `${PATHS.SCRIPTS}/task.sh`;
+    const legacyContent = "#!/bin/sh\necho legacy-migration-fixture\n";
+    stageVersionedUpgradeProject({
+      fromVersion: "0.1.9",
+      pristineTemplates: { [legacyPath]: legacyContent },
+    });
+    const protectedFiles = {
+      ".trellis/tasks/legacy/prd.md": "# Retained task\n",
+      ".trellis/spec/legacy.md": "# Retained spec\n",
+      ".trellis/workspace/maintainer/journal-1.md": "# Retained journal\n",
+      ".agent-memory/events.jsonl":
+        '{"schema_version":1,"event_id":"legacy-fixture"}\n',
+      ".user-settings.json": '{"synthetic_user_setting":true}\n',
+    };
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      writeProjectFile(relativePath, content);
+    }
+
+    const renameFile = fs.renameSync;
+    const migrationRename = vi
+      .spyOn(fs, "renameSync")
+      .mockImplementation((source, destination) => {
+        if (source === projectFile(legacyPath)) {
+          throw new Error("simulated migration rename failure");
+        }
+        renameFile(source, destination);
+      });
+
+    await expect(
+      update({ force: true, migrate: true }, UPSTREAM_UPDATE),
+    ).rejects.toThrow("simulated migration rename failure");
+    migrationRename.mockRestore();
+
+    const failed = readReleaseState(tmpDir);
+    if (failed.status !== "valid" || !failed.state.backupPath) {
+      throw new Error("Failed migration did not retain its release backup.");
+    }
+    expect(failed.state).toMatchObject({
+      status: "in_progress",
+      phase: "failed",
+      error: "simulated migration rename failure",
+      completedAt: null,
+    });
+    const backupPath = failed.state.backupPath;
+    const backupManifest = readReleaseBackupManifest(tmpDir, backupPath);
+    expect(backupManifest.completedAt).toBeNull();
+    expect(readProjectFile(`${backupPath}/${legacyPath}`)).toBe(legacyContent);
+    expect(readProjectFile(`${backupPath}/.trellis/.version`)).toBe("0.1.9");
+    expect(readProjectFile(legacyPath)).toBe(legacyContent);
+    expect(fs.existsSync(projectFile(migratedPath))).toBe(false);
+    expect(readProjectFile(".trellis/.version")).toBe("0.1.9");
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      expect(readProjectFile(relativePath)).toBe(content);
+      expect(Object.keys(backupManifest.files)).not.toContain(relativePath);
+      expect(fs.existsSync(projectFile(`${backupPath}/${relativePath}`))).toBe(
+        false,
+      );
+    }
+
+    const beforeDiagnosis = snapshotProject();
+    const report = await diagnose({ json: true }, tmpDir);
+    expect(report.release).toMatchObject({
+      status: "in_progress",
+      phase: "failed",
+      error: "simulated migration rename failure",
+      backupPath,
+    });
+    expect(report.backup.status).toBe("incomplete");
+    expect(snapshotProject()).toEqual(beforeDiagnosis);
+
+    await update({ force: true, migrate: true }, UPSTREAM_UPDATE);
+
+    const recovered = readReleaseState(tmpDir);
+    expect(recovered).toMatchObject({
+      status: "valid",
+      state: {
+        status: "ready",
+        phase: "ready",
+        error: null,
+        backupPath,
+        installedVersion: UPSTREAM_VERSION,
+        completedAt: expect.any(String),
+      },
+    });
+    expect(fs.existsSync(projectFile(legacyPath))).toBe(false);
+    expect(readProjectFile(migratedPath)).toBe(legacyContent);
+    expect(readProjectFile(".trellis/.version")).toBe(UPSTREAM_VERSION);
+    expect(
+      readReleaseBackupManifest(tmpDir, backupPath).completedAt,
+    ).toEqual(expect.any(String));
+    expect(readProjectFile(`${backupPath}/${legacyPath}`)).toBe(legacyContent);
+    expect(readProjectFile(`${backupPath}/.trellis/.version`)).toBe("0.1.9");
+    expect(
+      fs
+        .readdirSync(projectFile(DIR_NAMES.WORKFLOW))
+        .filter((entry) => entry.startsWith(".backup-")),
+    ).toEqual([path.basename(backupPath)]);
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      expect(readProjectFile(relativePath)).toBe(content);
+    }
+  });
+
+  it("[release-state] completes a pending transaction when the retry is otherwise a no-op", async () => {
+    await setupProject();
+
+    const targetPath = projectFile(MANAGED_FILE);
+    const pristineContent = fs.readFileSync(targetPath, "utf-8");
+    fs.writeFileSync(targetPath, "interrupted user edit\n");
+
+    let promptCalls = 0;
+    vi.mocked(inquirer.prompt).mockImplementation((async () => {
+      promptCalls++;
+      if (promptCalls === 1) return { proceed: true };
+      throw new Error("simulated update interruption");
+    }) as never);
+
+    await expect(update({}, UPSTREAM_UPDATE)).rejects.toThrow(
+      "simulated update interruption",
+    );
+    const failed = readReleaseState(tmpDir);
+    expect(failed.status).toBe("valid");
+    if (failed.status !== "valid") return;
+    expect(failed.state.status).toBe("in_progress");
+    expect(failed.state.backupPath).toBeTruthy();
+
+    fs.writeFileSync(targetPath, pristineContent);
+    await update({ force: true }, UPSTREAM_UPDATE);
+
+    const recovered = readReleaseState(tmpDir);
+    expect(recovered.status).toBe("valid");
+    if (recovered.status !== "valid") return;
+    expect(recovered.state).toMatchObject({
+      status: "ready",
+      phase: "ready",
+      error: null,
+    });
+    expect(recovered.state.completedAt).toEqual(expect.any(String));
   });
 
   it("#15b does not duplicate an existing user journal merge=union rule (#415)", async () => {

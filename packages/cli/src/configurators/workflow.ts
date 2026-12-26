@@ -78,7 +78,7 @@ export interface WorkflowOptions {
  * rule (any whitespace variant), so `ensureGitattributes` never appends a
  * duplicate entry to a project's pre-existing `.gitattributes`.
  */
-const JOURNAL_MERGE_UNION_PATTERN = /journal-\*\.md\s+merge=union/;
+export const JOURNAL_MERGE_UNION_PATTERN = /journal-\*\.md\s+merge=union/;
 
 /**
  * Ensure the project-root `.gitattributes` carries the journal `merge=union`

@@ -853,6 +853,13 @@ def main():
         project_dir = Path(_normalize_windows_shell_path(hook_input.get("cwd", "."))).resolve()
 
     trellis_dir = project_dir / ".trellis"
+    try:
+        release_state = json.loads((trellis_dir / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        release_state = {}
+    if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+        return
+
     context_key = _resolve_context_key(trellis_dir, hook_input)
     _persist_context_key_for_bash(context_key)
 

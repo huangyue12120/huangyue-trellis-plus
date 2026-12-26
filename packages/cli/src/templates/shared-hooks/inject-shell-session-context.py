@@ -269,6 +269,13 @@ def main() -> int:
     if root is None:
         return 0
 
+    try:
+        release_state = json.loads((root / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        release_state = {}
+    if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+        return 0
+
     if not _has_context_identity(hook_input):
         return 0
 

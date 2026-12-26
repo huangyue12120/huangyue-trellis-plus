@@ -43,6 +43,31 @@ trellis init --codex -u your-name
 初始记忆支持目标为 Codex + Linux/POSIX；其他平台及 Python 最低版本需单独实测。
 完整开发与发行说明见 [English README](README.md)。
 
+## 发行生命周期与恢复
+
+项目内发行状态保存在 `.trellis/.release-state.json`。可用以下命令检查或
+控制受管发行版：
+
+```sh
+trellis diagnose --json
+trellis disable
+trellis enable
+trellis rollback
+```
+
+`diagnose` 报告 CLI/项目版本、发行版身份、更新阶段、备份健康度、模板清单、
+平台、受保护路径和 JSONL 记忆可读性。`update --dry-run` 始终只预览不写入；
+真实更新会在受管写入前创建 `.trellis/.backup-*` 快照。更新失败会保留
+`in_progress` 状态和备份，供安全重试或显式回滚。
+
+`disable` 只抑制受支持的 Trellis 自动 Hook 和启动时更新提示，不会关闭宿主
+Hook 系统、用户自定义 Hook 或手动 `trellis mem` 命令。`enable` 恢复项目内
+开关；已加载配置的宿主会话需要重新启动。
+
+`rollback` 优先使用 `--backup` 指定的备份，其次使用状态引用或最近完成的备份。
+它会先校验路径和文件指纹，发现用户修改时拒绝覆盖，并保留任务、规范、工作区、
+项目身份、记忆和用户配置。冲突会列出待处理路径，不会进行部分恢复。
+
 ## 模板来源
 
 默认初始化和 `trellis workflow --list` 使用包内模板，内置工作流为 `native`。

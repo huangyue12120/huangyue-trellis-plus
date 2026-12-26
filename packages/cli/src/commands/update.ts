@@ -64,7 +64,10 @@ import {
   preserveProjectIdentity,
 } from "../configurators/agent-memory.js";
 import { printZcodeSetupHint } from "../configurators/zcode.js";
-import { ensureGitattributes } from "../configurators/workflow.js";
+import {
+  ensureGitattributes,
+  JOURNAL_MERGE_UNION_PATTERN,
+} from "../configurators/workflow.js";
 import { pruneOrphanManifestKeys } from "../utils/manifest-prune.js";
 import {
   fetchRegistrySpecTemplates,
@@ -81,6 +84,19 @@ import {
   TRELLIS_BLOCK_END,
   TRELLIS_BLOCK_START,
 } from "../utils/managed-paths.js";
+import {
+  assertReleaseStateCompatible,
+  createInitialReleaseState,
+  fingerprintFile,
+  lstatIfPresent,
+  readReleaseBackupManifest,
+  readReleaseState,
+  resolveReleaseBackupPath,
+  writeReleaseBackupManifest,
+  writeReleaseState,
+  type ReleaseBackupManifest,
+  type ReleaseState,
+} from "../utils/release-state.js";
 
 export {
   cleanupEmptyDirs,
@@ -1254,7 +1270,14 @@ async function promptConflictResolution(
  */
 function createBackupDirPath(cwd: string): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return path.join(cwd, DIR_NAMES.WORKFLOW, `.backup-${timestamp}`);
+  const basePath = path.join(cwd, DIR_NAMES.WORKFLOW, `.backup-${timestamp}`);
+  let backupPath = basePath;
+  let suffix = 0;
+  while (lstatIfPresent(backupPath)) {
+    suffix += 1;
+    backupPath = `${basePath}-${suffix.toString()}`;
+  }
+  return backupPath;
 }
 
 /**
@@ -1279,7 +1302,7 @@ function backupFile(
 const BACKUP_DIRS = ALL_MANAGED_DIRS;
 
 /** Root-level managed files to include in update backups. */
-const BACKUP_FILES = [FILE_NAMES.AGENTS] as const;
+const BACKUP_FILES = [FILE_NAMES.AGENTS, ".gitattributes"] as const;
 
 /**
  * Patterns to exclude from backup (user data that shouldn't be backed up)
@@ -1290,8 +1313,14 @@ const BACKUP_EXCLUDE_PATTERNS = [
   "/workspace/", // Developer workspace (user data)
   "/tasks/", // Task data (user data)
   "/spec/", // Spec files (user-customized content)
+  "/.developer", // Developer identity (user data)
+  "/.current-task", // Active task pointer (user data)
   "/backlog/", // Backlog data (user data)
   "/agent-traces/", // Agent traces (user data, legacy name)
+  "/.agent-memory/", // AgentMemory runtime data
+  "/.codex/agent-memory.json", // AgentMemory project configuration
+  "/.release-state.json",
+  "/.disabled-automation.json",
   // Platform-native worktree dirs — these are full sub-repos the CLI
   // spawns for parallel sessions. Backing them up on every update would
   // snapshot the entire nested working tree. Confirmed conventions:
@@ -1307,7 +1336,10 @@ const BACKUP_EXCLUDE_PATTERNS = [
  * Check if a path should be excluded from backup
  * @internal Exported for testing only
  */
-export function shouldExcludeFromBackup(relativePath: string): boolean {
+export function shouldExcludeFromBackup(
+  relativePath: string,
+  protectedPaths: readonly string[] = [],
+): boolean {
   // Normalize Windows backslashes to forward slashes so patterns like
   // "/worktrees/" / "/tasks/" match regardless of host OS. Without this,
   // Windows `path.relative` returns `.claude\worktrees\...` and none of
@@ -1315,13 +1347,65 @@ export function shouldExcludeFromBackup(relativePath: string): boolean {
   // `collectAllFiles` to descend into platform worktrees (full nested
   // project copies) and explode the scan. Same normalization pattern
   // used by `isManagedPath` in configurators/index.ts.
-  const normalized = relativePath.replace(/\\/g, "/");
+  const normalized = `/${toPosix(relativePath)
+    .replace(/^\.\/+/, "")
+    .replace(/^\/+/, "")}/`;
   for (const pattern of BACKUP_EXCLUDE_PATTERNS) {
     if (normalized.includes(pattern)) {
       return true;
     }
   }
-  return false;
+  return protectedPaths.some((protectedPath) => {
+    const prefix = `/${toPosix(protectedPath)
+      .replace(/^\.\/+/, "")
+      .replace(/^\/+|\/+$/g, "")}/`;
+    return normalized.startsWith(prefix);
+  });
+}
+
+function memoryBackupExclusions(cwd: string): string[] {
+  const stores = [".agent-memory"];
+  const configPath = path.join(cwd, ".codex", "agent-memory.json");
+  if (fs.existsSync(configPath)) {
+    const config: unknown = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    if (
+      config &&
+      typeof config === "object" &&
+      !Array.isArray(config) &&
+      "store" in config &&
+      typeof config.store === "string" &&
+      config.store.trim()
+    ) {
+      stores.push(config.store.trim());
+    }
+  }
+  if (process.env.AGENT_MEMORY_STORE?.trim()) {
+    stores.push(process.env.AGENT_MEMORY_STORE.trim());
+  }
+  return stores.flatMap((store) => {
+    const relativePath = path.relative(cwd, path.resolve(cwd, store));
+    if (!relativePath) {
+      throw new Error(
+        "AgentMemory store overlaps the project root; refusing an unsafe release backup.",
+      );
+    }
+    if (
+      relativePath === ".." ||
+      relativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePath)
+    ) {
+      return [];
+    }
+    return [toPosix(relativePath)];
+  });
+}
+
+function removeIncompleteReleaseBackup(backupDir: string): void {
+  try {
+    fs.rmSync(backupDir, { recursive: true, force: true });
+  } catch {
+    console.warn(`Could not remove incomplete release backup: ${backupDir}`);
+  }
 }
 
 /**
@@ -1329,43 +1413,312 @@ export function shouldExcludeFromBackup(relativePath: string): boolean {
  * Backs up all managed platform/workflow directories entirely
  * (excluding user data like workspace/, tasks/, backlog/)
  */
-function createFullBackup(cwd: string): string | null {
-  const backupDir = createBackupDirPath(cwd);
+function createFullBackup(cwd: string): string {
+  const protectedPaths = memoryBackupExclusions(cwd);
+  let backupDir = createBackupDirPath(cwd);
+  while (true) {
+    try {
+      fs.mkdirSync(backupDir);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      backupDir = createBackupDirPath(cwd);
+    }
+  }
   let hasFiles = false;
 
-  for (const dir of BACKUP_DIRS) {
-    const dirPath = path.join(cwd, dir);
-    if (!fs.existsSync(dirPath)) continue;
+  try {
+    for (const dir of BACKUP_DIRS) {
+      const dirPath = path.join(cwd, dir);
+      if (!fs.existsSync(dirPath)) continue;
+      if (shouldExcludeFromBackup(dir, protectedPaths)) continue;
+      if (fs.lstatSync(dirPath).isSymbolicLink()) {
+        throw new Error(
+          `Managed backup source must not be a symbolic link: ${dir}`,
+        );
+      }
 
-    const files = collectAllFiles(dirPath, cwd);
-    for (const fullPath of files) {
-      const relativePath = path.relative(cwd, fullPath);
+      const files = collectAllFiles(dirPath, cwd, protectedPaths);
+      for (const fullPath of files) {
+        const relativePath = path.relative(cwd, fullPath);
 
-      // Skip excluded paths
-      if (shouldExcludeFromBackup(relativePath)) continue;
+        // Skip excluded paths
+        if (shouldExcludeFromBackup(relativePath, protectedPaths)) continue;
 
-      // Create backup
-      if (!hasFiles) {
-        fs.mkdirSync(backupDir, { recursive: true });
+        // Create backup
+        backupFile(cwd, backupDir, relativePath);
         hasFiles = true;
       }
-      backupFile(cwd, backupDir, relativePath);
     }
-  }
 
-  for (const relativePath of BACKUP_FILES) {
-    const fullPath = path.join(cwd, relativePath);
-    if (!fs.existsSync(fullPath)) continue;
-    if (shouldExcludeFromBackup(relativePath)) continue;
-
-    if (!hasFiles) {
-      fs.mkdirSync(backupDir, { recursive: true });
+    for (const relativePath of BACKUP_FILES) {
+      const fullPath = path.join(cwd, relativePath);
+      if (!fs.existsSync(fullPath)) continue;
+      if (shouldExcludeFromBackup(relativePath, protectedPaths)) continue;
+      if (fs.lstatSync(fullPath).isSymbolicLink()) {
+        throw new Error(
+          `Managed backup source must not be a symbolic link: ${relativePath}`,
+        );
+      }
+      backupFile(cwd, backupDir, relativePath);
       hasFiles = true;
     }
-    backupFile(cwd, backupDir, relativePath);
-  }
 
-  return hasFiles ? backupDir : null;
+    if (!hasFiles) {
+      throw new Error(
+        "No managed files could be backed up; refusing to update without a release snapshot.",
+      );
+    }
+    return backupDir;
+  } catch (error) {
+    removeIncompleteReleaseBackup(backupDir);
+    throw error;
+  }
+}
+
+function collectBackupFiles(backupDir: string): string[] {
+  const files: string[] = [];
+  const stack = [backupDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === ".release-backup.json") continue;
+      const fullPath = path.join(current, entry.name);
+      if (entry.isSymbolicLink()) {
+        throw new Error(`Release backup contains a symbolic link: ${fullPath}`);
+      }
+      if (entry.isDirectory()) stack.push(fullPath);
+      else if (entry.isFile()) files.push(fullPath);
+      else
+        throw new Error(
+          `Release backup contains an unsupported entry: ${fullPath}`,
+        );
+    }
+  }
+  return files;
+}
+
+function buildReleaseBackupManifest(
+  cwd: string,
+  backupDir: string,
+  sourceVersion: string,
+  targetVersion: string,
+): ReleaseBackupManifest {
+  const files: ReleaseBackupManifest["files"] = {};
+  for (const fullPath of collectBackupFiles(backupDir)) {
+    const relativePath = toPosix(path.relative(backupDir, fullPath));
+    const before = fingerprintFile(fullPath);
+    if (!before) continue;
+    files[relativePath] = { before, after: before };
+  }
+  return {
+    schemaVersion: 1,
+    distribution: PACKAGE_NAME,
+    sourceVersion,
+    targetVersion,
+    createdAt: new Date().toISOString(),
+    completedAt: null,
+    files,
+  };
+}
+
+function completeReleaseBackupManifest(
+  cwd: string,
+  manifest: ReleaseBackupManifest,
+  managedPaths: ReadonlySet<string>,
+): ReleaseBackupManifest {
+  const files: ReleaseBackupManifest["files"] = {};
+  const protectedPaths = memoryBackupExclusions(cwd);
+  for (const [relativePath, entry] of Object.entries(manifest.files)) {
+    if (shouldExcludeFromBackup(relativePath, protectedPaths)) continue;
+    files[relativePath] = {
+      before: entry.before,
+      after: fingerprintFile(path.join(cwd, ...relativePath.split("/"))),
+    };
+  }
+  for (const rawPath of managedPaths) {
+    const relativePath = toPosix(rawPath).replace(/^\.\/+/, "");
+    if (
+      !relativePath ||
+      relativePath === ".trellis/.release-state.json" ||
+      relativePath.endsWith("/.release-backup.json") ||
+      relativePath.startsWith(".trellis/.backup-") ||
+      shouldExcludeFromBackup(relativePath, protectedPaths)
+    ) {
+      continue;
+    }
+    if (files[relativePath]) continue;
+    const after = fingerprintFile(path.join(cwd, ...relativePath.split("/")));
+    if (after) {
+      files[relativePath] = { before: null, after };
+    }
+  }
+  return { ...manifest, completedAt: new Date().toISOString(), files };
+}
+
+interface ReleaseTransaction {
+  backupDir: string | null;
+  backupPath: string | null;
+  manifest: ReleaseBackupManifest | null;
+  state: ReleaseState;
+}
+
+function readPendingReleaseTransaction(
+  cwd: string,
+  state: ReleaseState,
+  sourceVersion: string,
+  targetVersion: string,
+): ReleaseTransaction {
+  if (!state.backupPath || !state.startedAt) {
+    throw new Error(
+      "Incomplete release has no recoverable backup; run trellis diagnose before retrying.",
+    );
+  }
+  const backupDir = resolveReleaseBackupPath(cwd, state.backupPath);
+  const manifest = readReleaseBackupManifest(cwd, state.backupPath);
+  if (
+    manifest.targetVersion !== targetVersion ||
+    state.installedVersion !== targetVersion ||
+    (manifest.sourceVersion !== sourceVersion &&
+      manifest.targetVersion !== sourceVersion)
+  ) {
+    throw new Error(
+      "Incomplete release backup versions do not match this update; run trellis diagnose before retrying.",
+    );
+  }
+  const backupFiles = new Set(
+    collectBackupFiles(backupDir).map((fullPath) =>
+      toPosix(path.relative(backupDir, fullPath)),
+    ),
+  );
+  const protectedPaths = memoryBackupExclusions(cwd);
+  for (const [relativePath, entry] of Object.entries(manifest.files)) {
+    if (shouldExcludeFromBackup(relativePath, protectedPaths)) {
+      throw new Error(
+        `Incomplete release backup contains protected data: ${relativePath}`,
+      );
+    }
+    if (!entry.before) {
+      if (backupFiles.has(relativePath)) {
+        throw new Error(
+          `Incomplete release backup has an unexpected file: ${relativePath}`,
+        );
+      }
+      continue;
+    }
+    const actual = fingerprintFile(
+      path.join(backupDir, ...relativePath.split("/")),
+    );
+    if (
+      actual?.sha256 !== entry.before.sha256 ||
+      actual.size !== entry.before.size ||
+      actual.mode !== entry.before.mode
+    ) {
+      throw new Error(
+        `Incomplete release backup is missing or modified: ${relativePath}`,
+      );
+    }
+    backupFiles.delete(relativePath);
+  }
+  if (
+    backupFiles.size > 0 ||
+    Object.keys(manifest.files).length === 0 ||
+    (manifest.sourceVersion !== "unknown" &&
+      !manifest.files[".trellis/.version"]?.before)
+  ) {
+    throw new Error(
+      "Incomplete release backup manifest does not describe a complete snapshot.",
+    );
+  }
+  return { backupDir, backupPath: state.backupPath, manifest, state };
+}
+
+function beginReleaseTransaction(
+  cwd: string,
+  sourceVersion: string,
+  targetVersion: string,
+  disabled: boolean,
+  pendingTransaction: ReleaseTransaction | null,
+): ReleaseTransaction {
+  if (pendingTransaction) {
+    const state: ReleaseState = {
+      ...pendingTransaction.state,
+      phase: "applying",
+      error: null,
+    };
+    writeReleaseState(cwd, state);
+    return { ...pendingTransaction, state };
+  }
+  let backupDir: string | null = null;
+  try {
+    backupDir = createFullBackup(cwd);
+    const backupPath = toPosix(path.relative(cwd, backupDir));
+    const manifest = buildReleaseBackupManifest(
+      cwd,
+      backupDir,
+      sourceVersion,
+      targetVersion,
+    );
+    writeReleaseBackupManifest(cwd, backupPath, manifest);
+    const now = new Date().toISOString();
+    const state: ReleaseState = {
+      ...createInitialReleaseState(targetVersion, disabled),
+      status: "in_progress",
+      phase: "applying",
+      backupPath,
+      startedAt: now,
+      completedAt: null,
+      error: null,
+    };
+    writeReleaseState(cwd, state);
+    return { backupDir, backupPath, manifest, state };
+  } catch (error) {
+    if (backupDir) removeIncompleteReleaseBackup(backupDir);
+    throw error;
+  }
+}
+
+function finishReleaseTransaction(
+  cwd: string,
+  transaction: ReleaseTransaction,
+): void {
+  let manifest = transaction.manifest;
+  if (transaction.backupPath && manifest) {
+    const managedPaths = new Set<string>(Object.keys(loadHashes(cwd)));
+    if (fs.existsSync(path.join(cwd, ".gitattributes"))) {
+      managedPaths.add(".gitattributes");
+    }
+    manifest = completeReleaseBackupManifest(cwd, manifest, managedPaths);
+    writeReleaseBackupManifest(cwd, transaction.backupPath, manifest);
+  }
+  writeReleaseState(cwd, {
+    ...transaction.state,
+    status: "ready",
+    phase: "ready",
+    completedAt: new Date().toISOString(),
+    error: null,
+    installedVersion: getInstalledVersion(cwd),
+  });
+}
+
+function failReleaseTransaction(
+  cwd: string,
+  transaction: ReleaseTransaction,
+  error: unknown,
+  phase = "failed",
+): void {
+  try {
+    writeReleaseState(cwd, {
+      ...transaction.state,
+      status: "in_progress",
+      phase,
+      error: error instanceof Error ? error.message : String(error),
+      completedAt: null,
+    });
+  } catch {
+    // Preserve the original update error if state persistence also fails.
+  }
 }
 
 /**
@@ -1385,6 +1738,21 @@ function getInstalledVersion(cwd: string): string {
     return fs.readFileSync(versionPath, "utf-8").trim();
   }
   return "unknown";
+}
+
+function needsGitattributesRepair(cwd: string): boolean {
+  const targetPath = path.join(cwd, ".gitattributes");
+  if (!fs.existsSync(targetPath)) {
+    return true;
+  }
+
+  try {
+    return !JOURNAL_MERGE_UNION_PATTERN.test(
+      fs.readFileSync(targetPath, "utf-8"),
+    );
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -1408,7 +1776,11 @@ async function getLatestNpmVersion(): Promise<string | null> {
 /**
  * Recursively collect all files in a directory
  */
-function collectAllFiles(dirPath: string, cwd = process.cwd()): string[] {
+function collectAllFiles(
+  dirPath: string,
+  cwd = process.cwd(),
+  protectedPaths: readonly string[] = [],
+): string[] {
   if (!fs.existsSync(dirPath)) return [];
 
   const rootStat = fs.statSync(dirPath);
@@ -1437,7 +1809,7 @@ function collectAllFiles(dirPath: string, cwd = process.cwd()): string[] {
       if (entry.isSymbolicLink()) continue;
 
       if (entry.isDirectory()) {
-        if (!shouldExcludeFromBackup(relativePath)) {
+        if (!shouldExcludeFromBackup(relativePath, protectedPaths)) {
           stack.push(fullPath);
         }
       } else if (entry.isFile()) {
@@ -2143,6 +2515,37 @@ export async function update(
 
   // Get versions
   const projectVersion = getInstalledVersion(cwd);
+  let pendingReleaseTransaction: ReleaseTransaction | null = null;
+  const releaseStateResult = readReleaseState(cwd);
+  if (releaseStateResult.status === "invalid") {
+    console.log(chalk.red(`Error: ${releaseStateResult.error}`));
+    return;
+  }
+  if (releaseStateResult.status === "valid") {
+    try {
+      assertReleaseStateCompatible(
+        releaseStateResult.state,
+        PACKAGE_NAME,
+        projectVersion,
+      );
+      if (releaseStateResult.state.status === "in_progress") {
+        if (!releaseStateResult.state.backupPath) {
+          throw new Error(
+            "Incomplete release has no recoverable backup; run trellis diagnose before retrying.",
+          );
+        }
+        pendingReleaseTransaction = readPendingReleaseTransaction(
+          cwd,
+          releaseStateResult.state,
+          projectVersion,
+          cliVersion,
+        );
+      }
+    } catch (error) {
+      console.log(chalk.red(`Error: ${(error as Error).message}`));
+      return;
+    }
+  }
   const latestNpmVersion = await getLatestNpmVersion();
 
   // Version comparison
@@ -2243,6 +2646,7 @@ export async function update(
       cwd,
       [...configuredPlatforms],
       hashes,
+      { persist: !options.dryRun },
     );
     if (prune.pruned.length > 0) {
       console.log(
@@ -2444,14 +2848,6 @@ export async function update(
     );
   }
 
-  // Ensure project-root .gitattributes carries the journal merge=union rule.
-  // Additive-only (see ensureGitattributes) — runs regardless of whether
-  // other template files changed, so it must sit before the "nothing to do"
-  // early-return below. Never touches disk in --dry-run.
-  if (!options.dryRun) {
-    ensureGitattributes(cwd);
-  }
-
   // Check if there's anything to do
   const isUpgrade = cliVsProject > 0;
   const isDowngrade = cliVsProject < 0;
@@ -2474,15 +2870,40 @@ export async function update(
     // The "already up to date" exit still has to repair the receipt: this is
     // exactly the clean tree where every file is `unchanged`, so it is the run
     // where a wrong entry would otherwise be skipped again.
-    if (!options.dryRun && unchangedFileHashRepairs.size > 0) {
-      updateHashes(cwd, unchangedFileHashRepairs);
+    let noOpTransaction: ReleaseTransaction | null = null;
+    if (
+      !options.dryRun &&
+      (unchangedFileHashRepairs.size > 0 ||
+        needsGitattributesRepair(cwd) ||
+        !isSameVersion ||
+        pendingReleaseTransaction !== null)
+    ) {
+      noOpTransaction = beginReleaseTransaction(
+        cwd,
+        projectVersion,
+        cliVersion,
+        releaseStateResult.status === "valid"
+          ? releaseStateResult.state.disabled
+          : false,
+        pendingReleaseTransaction,
+      );
+      try {
+        ensureGitattributes(cwd);
+        if (unchangedFileHashRepairs.size > 0) {
+          updateHashes(cwd, unchangedFileHashRepairs);
+        }
+        if (!isSameVersion) updateVersionFile(cwd, cliVersion);
+        finishReleaseTransaction(cwd, noOpTransaction);
+      } catch (error) {
+        failReleaseTransaction(cwd, noOpTransaction, error, "no-op-apply");
+        throw error;
+      }
     }
 
     if (isSameVersion) {
       console.log(chalk.green("✓ Already up to date!"));
     } else {
       // Version changed but no file changes needed — still update the version stamp
-      updateVersionFile(cwd, cliVersion);
       if (isUpgrade) {
         console.log(
           chalk.green(
@@ -2591,8 +3012,16 @@ export async function update(
     }
   }
 
-  // Create complete backup of all managed platform/workflow directories
-  const backupDir = createFullBackup(cwd);
+  const releaseTransaction = beginReleaseTransaction(
+    cwd,
+    projectVersion,
+    cliVersion,
+    releaseStateResult.status === "valid"
+      ? releaseStateResult.state.disabled
+      : false,
+    pendingReleaseTransaction,
+  );
+  const backupDir = releaseTransaction.backupDir;
 
   if (backupDir) {
     console.log(
@@ -2600,368 +3029,388 @@ export async function update(
     );
   }
 
-  // Execute migrations if --migrate flag is set
-  if (options.migrate && classifiedMigrations) {
-    const migrationResult = await executeMigrations(
-      classifiedMigrations,
-      cwd,
-      {
-        force: options.force,
-        skipAll: options.skipAll,
-      },
-      templates,
-    );
-    printMigrationResult(migrationResult);
+  try {
+    // Ensure project-root .gitattributes carries the journal merge=union rule.
+    // This additive write is part of the same release transaction.
+    ensureGitattributes(cwd);
 
-    // Hardcoded: Rename traces-*.md to journal-*.md in workspace directories
-    // Why hardcoded: The migration system only supports fixed path renames, not pattern-based.
-    // traces-*.md files are in .trellis/workspace/{developer}/ with variable developer names
-    // and variable file numbers (traces-1.md, traces-2.md, etc.), so we can't enumerate them
-    // in the migration manifest. This is a one-time migration for the 0.2.0 naming redesign.
-    const workspaceDir = path.join(cwd, PATHS.WORKSPACE);
-    const { renamed: journalRenamed, skipped: journalSkipped } =
-      renameTracesToJournal(workspaceDir);
-    if (journalRenamed > 0) {
-      console.log(
-        chalk.cyan(`Renamed ${journalRenamed} traces file(s) to journal`),
+    // Execute migrations if --migrate flag is set
+    if (options.migrate && classifiedMigrations) {
+      const migrationResult = await executeMigrations(
+        classifiedMigrations,
+        cwd,
+        {
+          force: options.force,
+          skipAll: options.skipAll,
+        },
+        templates,
       );
-    }
-    for (const oldPath of journalSkipped) {
-      console.warn(
-        chalk.yellow(
-          `Kept ${path.relative(cwd, oldPath)}: its journal target already exists`,
-        ),
-      );
-    }
-  }
+      printMigrationResult(migrationResult);
 
-  // Execute safe-file-delete (after backup, before template writes)
-  let safeDeleted = 0;
-  if (hasSafeDeletes) {
-    safeDeleted = executeSafeFileDeletes(safeFileDeletes, cwd);
-    if (safeDeleted > 0) {
-      console.log(
-        chalk.cyan(`\nCleaned up ${safeDeleted} deprecated command file(s)`),
-      );
-    }
-  }
-
-  // Track results
-  let added = 0;
-  let autoUpdated = 0;
-  let updated = 0;
-  let skipped = 0;
-  let createdNew = 0;
-
-  // Add new files
-  if (changes.newFiles.length > 0) {
-    console.log(chalk.blue("\nAdding new files..."));
-    for (const file of changes.newFiles) {
-      const dir = path.dirname(file.path);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(file.path, file.newContent);
-
-      // Make scripts executable
-      if (
-        file.relativePath.endsWith(".sh") ||
-        file.relativePath.endsWith(".py")
-      ) {
-        fs.chmodSync(file.path, "755");
+      // Hardcoded: Rename traces-*.md to journal-*.md in workspace directories
+      // Why hardcoded: The migration system only supports fixed path renames, not pattern-based.
+      // traces-*.md files are in .trellis/workspace/{developer}/ with variable developer names
+      // and variable file numbers (traces-1.md, traces-2.md, etc.), so we can't enumerate them
+      // in the migration manifest. This is a one-time migration for the 0.2.0 naming redesign.
+      const workspaceDir = path.join(cwd, PATHS.WORKSPACE);
+      const { renamed: journalRenamed, skipped: journalSkipped } =
+        renameTracesToJournal(workspaceDir);
+      if (journalRenamed > 0) {
+        console.log(
+          chalk.cyan(`Renamed ${journalRenamed} traces file(s) to journal`),
+        );
       }
-
-      console.log(chalk.green(`  + ${file.relativePath}`));
-      added++;
-    }
-  }
-
-  // Auto-update files (template updated, user didn't modify)
-  if (changes.autoUpdateFiles.length > 0) {
-    console.log(chalk.blue("\nAuto-updating template files..."));
-    for (const file of changes.autoUpdateFiles) {
-      fs.writeFileSync(file.path, file.newContent);
-
-      // Make scripts executable
-      if (
-        file.relativePath.endsWith(".sh") ||
-        file.relativePath.endsWith(".py")
-      ) {
-        fs.chmodSync(file.path, "755");
+      for (const oldPath of journalSkipped) {
+        console.warn(
+          chalk.yellow(
+            `Kept ${path.relative(cwd, oldPath)}: its journal target already exists`,
+          ),
+        );
       }
-
-      console.log(chalk.cyan(`  ↑ ${file.relativePath}`));
-      autoUpdated++;
     }
-  }
 
-  // Handle changed files
-  if (changes.changedFiles.length > 0) {
-    console.log(chalk.blue("\n--- Resolving conflicts ---\n"));
+    // Execute safe-file-delete (after backup, before template writes)
+    let safeDeleted = 0;
+    if (hasSafeDeletes) {
+      safeDeleted = executeSafeFileDeletes(safeFileDeletes, cwd);
+      if (safeDeleted > 0) {
+        console.log(
+          chalk.cyan(`\nCleaned up ${safeDeleted} deprecated command file(s)`),
+        );
+      }
+    }
 
-    const applyToAll: { action: ConflictAction | null } = { action: null };
+    // Track results
+    let added = 0;
+    let autoUpdated = 0;
+    let updated = 0;
+    let skipped = 0;
+    let createdNew = 0;
 
-    for (const file of changes.changedFiles) {
-      const action = await promptConflictResolution(file, options, applyToAll);
-
-      if (action === "overwrite") {
+    // Add new files
+    if (changes.newFiles.length > 0) {
+      console.log(chalk.blue("\nAdding new files..."));
+      for (const file of changes.newFiles) {
+        const dir = path.dirname(file.path);
+        fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(file.path, file.newContent);
+
+        // Make scripts executable
         if (
           file.relativePath.endsWith(".sh") ||
           file.relativePath.endsWith(".py")
         ) {
           fs.chmodSync(file.path, "755");
         }
-        console.log(chalk.yellow(`  ✓ Overwritten: ${file.relativePath}`));
-        updated++;
-      } else if (action === "create-new") {
-        const newPath = file.path + ".new";
-        fs.writeFileSync(newPath, file.newContent);
-        console.log(chalk.blue(`  ✓ Created: ${file.relativePath}.new`));
-        createdNew++;
-      } else {
-        console.log(chalk.gray(`  ○ Skipped: ${file.relativePath}`));
-        skipped++;
+
+        console.log(chalk.green(`  + ${file.relativePath}`));
+        added++;
       }
     }
-  }
 
-  // Append additive config.yaml sections introduced between versions.
-  // Sentinel-gated, so users keep their customizations and re-running update
-  // on already-migrated files is a no-op. Skipped on unknown / downgrade.
-  let configSectionsAppended = 0;
-  if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const sectionEntries = migrations.getConfigSectionsAddedBetween(
-      projectVersion,
-      cliVersion,
-    );
-    if (sectionEntries.length > 0) {
-      const { appended } = applyConfigSectionsAdded(
-        sectionEntries,
-        cwd,
-        templates,
+    // Auto-update files (template updated, user didn't modify)
+    if (changes.autoUpdateFiles.length > 0) {
+      console.log(chalk.blue("\nAuto-updating template files..."));
+      for (const file of changes.autoUpdateFiles) {
+        fs.writeFileSync(file.path, file.newContent);
+
+        // Make scripts executable
+        if (
+          file.relativePath.endsWith(".sh") ||
+          file.relativePath.endsWith(".py")
+        ) {
+          fs.chmodSync(file.path, "755");
+        }
+
+        console.log(chalk.cyan(`  ↑ ${file.relativePath}`));
+        autoUpdated++;
+      }
+    }
+
+    // Handle changed files
+    if (changes.changedFiles.length > 0) {
+      console.log(chalk.blue("\n--- Resolving conflicts ---\n"));
+
+      const applyToAll: { action: ConflictAction | null } = { action: null };
+
+      for (const file of changes.changedFiles) {
+        const action = await promptConflictResolution(
+          file,
+          options,
+          applyToAll,
+        );
+
+        if (action === "overwrite") {
+          fs.writeFileSync(file.path, file.newContent);
+          if (
+            file.relativePath.endsWith(".sh") ||
+            file.relativePath.endsWith(".py")
+          ) {
+            fs.chmodSync(file.path, "755");
+          }
+          console.log(chalk.yellow(`  ✓ Overwritten: ${file.relativePath}`));
+          updated++;
+        } else if (action === "create-new") {
+          const newPath = file.path + ".new";
+          fs.writeFileSync(newPath, file.newContent);
+          console.log(chalk.blue(`  ✓ Created: ${file.relativePath}.new`));
+          createdNew++;
+        } else {
+          console.log(chalk.gray(`  ○ Skipped: ${file.relativePath}`));
+          skipped++;
+        }
+      }
+    }
+
+    // Append additive config.yaml sections introduced between versions.
+    // Sentinel-gated, so users keep their customizations and re-running update
+    // on already-migrated files is a no-op. Skipped on unknown / downgrade.
+    let configSectionsAppended = 0;
+    if (cliVsProject > 0 && projectVersion !== "unknown") {
+      const sectionEntries = migrations.getConfigSectionsAddedBetween(
+        projectVersion,
+        cliVersion,
       );
-      configSectionsAppended = appended;
-    }
-  }
-
-  // Update version file
-  updateVersionFile(cwd, cliVersion);
-
-  // Update template hashes for new, auto-updated, and overwritten files
-  const filesToHash = new Map<string, string>(unchangedFileHashRepairs);
-  for (const file of changes.newFiles) {
-    filesToHash.set(file.relativePath, file.newContent);
-  }
-  // Auto-updated files always get new hash
-  for (const file of changes.autoUpdateFiles) {
-    filesToHash.set(file.relativePath, file.newContent);
-  }
-  // Only hash overwritten files (not skipped or .new copies)
-  for (const file of changes.changedFiles) {
-    const fullPath = path.join(cwd, file.relativePath);
-    if (fs.existsSync(fullPath)) {
-      const content = fs.readFileSync(fullPath, "utf-8");
-      if (content === file.newContent) {
-        filesToHash.set(file.relativePath, file.newContent);
+      if (sectionEntries.length > 0) {
+        const { appended } = applyConfigSectionsAdded(
+          sectionEntries,
+          cwd,
+          templates,
+        );
+        configSectionsAppended = appended;
       }
     }
-  }
-  if (filesToHash.size > 0) {
-    updateHashes(cwd, filesToHash);
-  }
 
-  // Print summary
-  console.log(chalk.cyan("\n--- Summary ---\n"));
-  if (added > 0) {
-    console.log(`  Added: ${added} file(s)`);
-  }
-  if (autoUpdated > 0) {
-    console.log(`  Auto-updated: ${autoUpdated} file(s)`);
-  }
-  if (updated > 0) {
-    console.log(`  Updated: ${updated} file(s)`);
-  }
-  if (skipped > 0) {
-    console.log(`  Skipped: ${skipped} file(s)`);
-  }
-  if (createdNew > 0) {
-    console.log(`  Created .new copies: ${createdNew} file(s)`);
-  }
-  if (safeDeleted > 0) {
-    console.log(`  Cleaned up: ${safeDeleted} deprecated file(s)`);
-  }
-  if (configSectionsAppended > 0) {
-    console.log(`  Config sections added: ${configSectionsAppended}`);
-  }
-  if (backupDir) {
-    console.log(`  Backup: ${path.relative(cwd, backupDir)}/`);
-  }
+    // Update version file
+    updateVersionFile(cwd, cliVersion);
 
-  const actionWord = isDowngrade ? "Downgrade" : "Update";
-  console.log(
-    chalk.green(
-      `\n✅ ${actionWord} complete! (${projectVersion} → ${cliVersion})`,
-    ),
-  );
+    // Update template hashes for new, auto-updated, and overwritten files
+    const filesToHash = new Map<string, string>(unchangedFileHashRepairs);
+    for (const file of changes.newFiles) {
+      filesToHash.set(file.relativePath, file.newContent);
+    }
+    // Auto-updated files always get new hash
+    for (const file of changes.autoUpdateFiles) {
+      filesToHash.set(file.relativePath, file.newContent);
+    }
+    // Only hash overwritten files (not skipped or .new copies)
+    for (const file of changes.changedFiles) {
+      const fullPath = path.join(cwd, file.relativePath);
+      if (fs.existsSync(fullPath)) {
+        const content = fs.readFileSync(fullPath, "utf-8");
+        if (content === file.newContent) {
+          filesToHash.set(file.relativePath, file.newContent);
+        }
+      }
+    }
+    if (filesToHash.size > 0) {
+      updateHashes(cwd, filesToHash);
+    }
 
-  if (createdNew > 0) {
+    // Print summary
+    console.log(chalk.cyan("\n--- Summary ---\n"));
+    if (added > 0) {
+      console.log(`  Added: ${added} file(s)`);
+    }
+    if (autoUpdated > 0) {
+      console.log(`  Auto-updated: ${autoUpdated} file(s)`);
+    }
+    if (updated > 0) {
+      console.log(`  Updated: ${updated} file(s)`);
+    }
+    if (skipped > 0) {
+      console.log(`  Skipped: ${skipped} file(s)`);
+    }
+    if (createdNew > 0) {
+      console.log(`  Created .new copies: ${createdNew} file(s)`);
+    }
+    if (safeDeleted > 0) {
+      console.log(`  Cleaned up: ${safeDeleted} deprecated file(s)`);
+    }
+    if (configSectionsAppended > 0) {
+      console.log(`  Config sections added: ${configSectionsAppended}`);
+    }
+    if (backupDir) {
+      console.log(`  Backup: ${path.relative(cwd, backupDir)}/`);
+    }
+
+    const actionWord = isDowngrade ? "Downgrade" : "Update";
     console.log(
-      chalk.gray(
-        "\nTip: Review .new files and merge changes manually if needed.",
+      chalk.green(
+        `\n✅ ${actionWord} complete! (${projectVersion} → ${cliVersion})`,
       ),
     );
-  }
 
-  // Create migration task if there are breaking changes with migration guides
-  if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const metadata = migrations.getMigrationMetadata(
-      projectVersion,
-      cliVersion,
-    );
+    if (createdNew > 0) {
+      console.log(
+        chalk.gray(
+          "\nTip: Review .new files and merge changes manually if needed.",
+        ),
+      );
+    }
 
-    if (metadata.breaking && metadata.migrationGuides.length > 0) {
-      // Create task directory
-      const today = new Date();
-      const monthDay = `${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-      const taskSlug = `migrate-to-${cliVersion}`;
-      const taskDirName = `${monthDay}-${taskSlug}`;
-      const tasksDir = path.join(cwd, DIR_NAMES.WORKFLOW, DIR_NAMES.TASKS);
-      const taskDir = path.join(tasksDir, taskDirName);
+    // Create migration task if there are breaking changes with migration guides
+    if (cliVsProject > 0 && projectVersion !== "unknown") {
+      const metadata = migrations.getMigrationMetadata(
+        projectVersion,
+        cliVersion,
+      );
 
-      // Check if task already exists
-      if (!fs.existsSync(taskDir)) {
-        fs.mkdirSync(taskDir, { recursive: true });
+      if (metadata.breaking && metadata.migrationGuides.length > 0) {
+        // Create task directory
+        const today = new Date();
+        const monthDay = `${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+        const taskSlug = `migrate-to-${cliVersion}`;
+        const taskDirName = `${monthDay}-${taskSlug}`;
+        const tasksDir = path.join(cwd, DIR_NAMES.WORKFLOW, DIR_NAMES.TASKS);
+        const taskDir = path.join(tasksDir, taskDirName);
 
-        // Get current developer for assignee.
-        // `.developer` is a key=value file (written by init_developer.py):
-        //   name=<developer-name>
-        //   initialized_at=<iso8601>
-        // Reading it raw and .trim()-ing embeds the entire file contents
-        // (including the `name=` prefix and the `initialized_at` line) into
-        // the assignee field, producing bogus assignees like
-        // "name=suyuan\ninitialized_at=2026-04-07T23:41:21.978312" that
-        // later break session-start task rendering.
-        const developerFile = path.join(cwd, DIR_NAMES.WORKFLOW, ".developer");
-        let currentDeveloper = "unknown";
-        if (fs.existsSync(developerFile)) {
-          const raw = fs.readFileSync(developerFile, "utf-8");
-          const nameMatch = raw.match(/^\s*name\s*=\s*(.+?)\s*$/m);
-          if (nameMatch) {
-            currentDeveloper = nameMatch[1];
+        // Check if task already exists
+        if (!fs.existsSync(taskDir)) {
+          fs.mkdirSync(taskDir, { recursive: true });
+
+          // Get current developer for assignee.
+          // `.developer` is a key=value file (written by init_developer.py):
+          //   name=<developer-name>
+          //   initialized_at=<iso8601>
+          // Reading it raw and .trim()-ing embeds the entire file contents
+          // (including the `name=` prefix and the `initialized_at` line) into
+          // the assignee field, producing bogus assignees like
+          // "name=suyuan\ninitialized_at=2026-04-07T23:41:21.978312" that
+          // later break session-start task rendering.
+          const developerFile = path.join(
+            cwd,
+            DIR_NAMES.WORKFLOW,
+            ".developer",
+          );
+          let currentDeveloper = "unknown";
+          if (fs.existsSync(developerFile)) {
+            const raw = fs.readFileSync(developerFile, "utf-8");
+            const nameMatch = raw.match(/^\s*name\s*=\s*(.+?)\s*$/m);
+            if (nameMatch) {
+              currentDeveloper = nameMatch[1];
+            }
           }
-        }
 
-        // Build task.json — canonical 24-field shape via shared factory.
-        const taskTitle = `Migrate to v${cliVersion}`;
-        const todayStr = today.toISOString().split("T")[0];
-        const taskJson = emptyTaskJson({
-          id: taskSlug,
-          name: taskSlug,
-          title: taskTitle,
-          description: `Breaking change migration from v${projectVersion} to v${cliVersion}`,
-          status: "planning",
-          scope: "migration",
-          priority: "P1",
-          creator: "trellis-update",
-          assignee: currentDeveloper,
-          createdAt: todayStr,
-        });
+          // Build task.json — canonical 24-field shape via shared factory.
+          const taskTitle = `Migrate to v${cliVersion}`;
+          const todayStr = today.toISOString().split("T")[0];
+          const taskJson = emptyTaskJson({
+            id: taskSlug,
+            name: taskSlug,
+            title: taskTitle,
+            description: `Breaking change migration from v${projectVersion} to v${cliVersion}`,
+            status: "planning",
+            scope: "migration",
+            priority: "P1",
+            creator: "trellis-update",
+            assignee: currentDeveloper,
+            createdAt: todayStr,
+          });
 
-        // Write task.json
-        const taskJsonPath = path.join(taskDir, "task.json");
-        fs.writeFileSync(taskJsonPath, JSON.stringify(taskJson, null, 2));
+          // Write task.json
+          const taskJsonPath = path.join(taskDir, "task.json");
+          fs.writeFileSync(taskJsonPath, JSON.stringify(taskJson, null, 2));
 
-        // Build PRD content
-        let prdContent = `# Migration Task: Upgrade to v${cliVersion}\n\n`;
-        prdContent += `**Created**: ${todayStr}\n`;
-        prdContent += `**From Version**: ${projectVersion}\n`;
-        prdContent += `**To Version**: ${cliVersion}\n`;
-        prdContent += `**Assignee**: ${currentDeveloper}\n\n`;
-        prdContent += `## Status\n\n- [ ] Review migration guide\n- [ ] Update custom files\n- [ ] Run \`trellis update --migrate\`\n- [ ] Test workflows\n\n`;
+          // Build PRD content
+          let prdContent = `# Migration Task: Upgrade to v${cliVersion}\n\n`;
+          prdContent += `**Created**: ${todayStr}\n`;
+          prdContent += `**From Version**: ${projectVersion}\n`;
+          prdContent += `**To Version**: ${cliVersion}\n`;
+          prdContent += `**Assignee**: ${currentDeveloper}\n\n`;
+          prdContent += `## Status\n\n- [ ] Review migration guide\n- [ ] Update custom files\n- [ ] Run \`trellis update --migrate\`\n- [ ] Test workflows\n\n`;
 
-        for (const {
-          version,
-          guide,
-          aiInstructions,
-        } of metadata.migrationGuides) {
-          prdContent += `---\n\n## v${version} Migration Guide\n\n`;
-          prdContent += guide;
-          prdContent += "\n\n";
-
-          if (aiInstructions) {
-            prdContent += `### AI Assistant Instructions\n\n`;
-            prdContent += `When helping with this migration:\n\n`;
-            prdContent += aiInstructions;
+          for (const {
+            version,
+            guide,
+            aiInstructions,
+          } of metadata.migrationGuides) {
+            prdContent += `---\n\n## v${version} Migration Guide\n\n`;
+            prdContent += guide;
             prdContent += "\n\n";
+
+            if (aiInstructions) {
+              prdContent += `### AI Assistant Instructions\n\n`;
+              prdContent += `When helping with this migration:\n\n`;
+              prdContent += aiInstructions;
+              prdContent += "\n\n";
+            }
           }
+
+          // Write PRD
+          const prdPath = path.join(taskDir, "prd.md");
+          fs.writeFileSync(prdPath, prdContent);
+
+          console.log("");
+          console.log(chalk.bgCyan.black.bold(" 📋 MIGRATION TASK CREATED "));
+          console.log(
+            chalk.cyan(
+              `A task has been created to help you complete the migration:`,
+            ),
+          );
+          console.log(
+            chalk.white(
+              `   ${DIR_NAMES.WORKFLOW}/${DIR_NAMES.TASKS}/${taskDirName}/`,
+            ),
+          );
+          console.log("");
+          console.log(
+            chalk.gray(
+              "Use AI to help: Ask Claude/Cursor to read the task and fix your custom files.",
+            ),
+          );
         }
-
-        // Write PRD
-        const prdPath = path.join(taskDir, "prd.md");
-        fs.writeFileSync(prdPath, prdContent);
-
-        console.log("");
-        console.log(chalk.bgCyan.black.bold(" 📋 MIGRATION TASK CREATED "));
-        console.log(
-          chalk.cyan(
-            `A task has been created to help you complete the migration:`,
-          ),
-        );
-        console.log(
-          chalk.white(
-            `   ${DIR_NAMES.WORKFLOW}/${DIR_NAMES.TASKS}/${taskDirName}/`,
-          ),
-        );
-        console.log("");
-        console.log(
-          chalk.gray(
-            "Use AI to help: Ask Claude/Cursor to read the task and fix your custom files.",
-          ),
-        );
       }
     }
-  }
 
-  if (zcodeConfigured) printZcodeSetupHint();
+    if (zcodeConfigured) printZcodeSetupHint();
 
-  // Display breaking change warnings at the very end (so they don't scroll off screen)
-  if (cliVsProject > 0 && projectVersion !== "unknown") {
-    const finalMetadata = migrations.getMigrationMetadata(
-      projectVersion,
-      cliVersion,
-    );
+    // Display breaking change warnings at the very end (so they don't scroll off screen)
+    if (cliVsProject > 0 && projectVersion !== "unknown") {
+      const finalMetadata = migrations.getMigrationMetadata(
+        projectVersion,
+        cliVersion,
+      );
 
-    if (finalMetadata.breaking || finalMetadata.changelog.length > 0) {
-      console.log("");
-      console.log(chalk.cyan("═".repeat(60)));
-
-      if (finalMetadata.breaking) {
-        console.log(
-          chalk.bgRed.white.bold(" ⚠️  BREAKING CHANGES ") +
-            chalk.red.bold(" This update contains breaking changes!"),
-        );
+      if (finalMetadata.breaking || finalMetadata.changelog.length > 0) {
         console.log("");
-      }
+        console.log(chalk.cyan("═".repeat(60)));
 
-      if (finalMetadata.changelog.length > 0) {
-        console.log(chalk.cyan.bold("📋 What's Changed:"));
-        for (const entry of finalMetadata.changelog) {
-          console.log(chalk.white(`   ${entry}`));
+        if (finalMetadata.breaking) {
+          console.log(
+            chalk.bgRed.white.bold(" ⚠️  BREAKING CHANGES ") +
+              chalk.red.bold(" This update contains breaking changes!"),
+          );
+          console.log("");
         }
-        console.log("");
-      }
 
-      if (finalMetadata.recommendMigrate && !options.migrate) {
-        console.log(
-          chalk.bgGreen.black.bold(" 💡 RECOMMENDED ") +
-            chalk.green.bold(" Run with --migrate to complete the migration"),
-        );
-        console.log(
-          chalk.gray("   This will remove legacy files and apply all changes."),
-        );
-        console.log("");
-      }
+        if (finalMetadata.changelog.length > 0) {
+          console.log(chalk.cyan.bold("📋 What's Changed:"));
+          for (const entry of finalMetadata.changelog) {
+            console.log(chalk.white(`   ${entry}`));
+          }
+          console.log("");
+        }
 
-      console.log(chalk.cyan("═".repeat(60)));
+        if (finalMetadata.recommendMigrate && !options.migrate) {
+          console.log(
+            chalk.bgGreen.black.bold(" 💡 RECOMMENDED ") +
+              chalk.green.bold(" Run with --migrate to complete the migration"),
+          );
+          console.log(
+            chalk.gray(
+              "   This will remove legacy files and apply all changes.",
+            ),
+          );
+          console.log("");
+        }
+
+        console.log(chalk.cyan("═".repeat(60)));
+      }
     }
+    finishReleaseTransaction(cwd, releaseTransaction);
+  } catch (error) {
+    failReleaseTransaction(cwd, releaseTransaction, error);
+    throw error;
   }
 }

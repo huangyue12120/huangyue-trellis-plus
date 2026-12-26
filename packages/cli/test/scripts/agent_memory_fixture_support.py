@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 
+GIT_OBSERVATION_TIMEOUT_SECONDS = 30
+
+
 def write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -28,20 +31,39 @@ def file_digest(path: Path) -> str:
 
 def _git_observation(repository: Path, arguments: list[str]) -> dict[str, Any]:
     command = ["git", *arguments]
-    result = subprocess.run(
-        command,
-        cwd=repository,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=5,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=repository,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GIT_OBSERVATION_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        def _partial_output(value: str | bytes | None) -> str:
+            if value is None:
+                return ""
+            if isinstance(value, bytes):
+                return value.decode("utf-8", errors="replace")
+            return value
+
+        return {
+            "argv": command,
+            "cwd": str(repository),
+            "exit_code": None,
+            "stdout": _partial_output(error.stdout),
+            "stderr": _partial_output(error.stderr),
+            "timed_out": True,
+            "timeout_seconds": GIT_OBSERVATION_TIMEOUT_SECONDS,
+        }
     return {
         "argv": command,
         "cwd": str(repository),
         "exit_code": result.returncode,
         "stdout": result.stdout,
         "stderr": result.stderr,
+        "timed_out": False,
     }
 
 

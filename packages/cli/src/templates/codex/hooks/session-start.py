@@ -486,6 +486,13 @@ def main() -> None:
         hook_input = {}
         project_dir = Path(".").resolve()
 
+    try:
+        release_state = json.loads((project_dir / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        release_state = {}
+    if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+        return
+
     configure_project_encoding(project_dir)
 
     trellis_dir = project_dir / ".trellis"

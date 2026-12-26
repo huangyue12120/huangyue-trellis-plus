@@ -1100,6 +1100,17 @@ def main():
     if not isinstance(input_data, dict):
         sys.exit(0)
 
+    raw_cwd = input_data.get("cwd")
+    cwd = raw_cwd if isinstance(raw_cwd, str) and raw_cwd.strip() else os.getcwd()
+    repo_root = find_repo_root(cwd)
+    if repo_root:
+        try:
+            release_state = json.loads((Path(repo_root) / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            release_state = {}
+        if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+            return
+
     if _hook_event_name(input_data) == "SubagentStart":
         try:
             _handle_codex_subagent_start(input_data)
@@ -1110,7 +1121,8 @@ def main():
         sys.exit(0)
 
     subagent_type, original_prompt, tool_input = _parse_hook_input(input_data)
-    cwd = input_data.get("cwd", os.getcwd())
+    raw_cwd = input_data.get("cwd")
+    cwd = raw_cwd if isinstance(raw_cwd, str) and raw_cwd.strip() else os.getcwd()
 
     # Only handle subagent types we care about
     if subagent_type not in AGENTS_ALL:

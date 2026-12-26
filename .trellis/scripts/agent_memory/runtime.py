@@ -130,6 +130,14 @@ def _diagnostic_runtime_hash() -> str:
 
 
 def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str, Any]:
+    try:
+        release_state = json.loads((settings.root / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        release_state = {}
+    if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+        return {}
+    if os.environ.get("TRELLIS_HOOKS") == "0" or os.environ.get("TRELLIS_DISABLE_HOOKS") == "1":
+        return {}
     diagnostic = HookDiagnostic(settings.store, envelope)
     diagnostic.metadata.update({
         "runtime_hash": _diagnostic_runtime_hash(),

@@ -1,0 +1,28 @@
+{
+  "id": "v06-release-beta",
+  "name": "v06-release-beta",
+  "title": "v0.6 完整工程发行包 Beta",
+  "description": "Deliver the v0.6 Beta initialization, upgrade, ownership, diagnostics, rollback, and layered-spec experience with isolated L1/L2 evidence.",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "cli",
+  "priority": "P2",
+  "creator": "huangyue12120",
+  "assignee": "huangyue12120",
+  "createdAt": "2026-12-26",
+  "completedAt": "2026-12-26",
+  "branch": "v0.6-dev",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "12-11-final-vision-redesign",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "milestone": "v0.6"
+  }
+}

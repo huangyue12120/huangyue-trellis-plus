@@ -430,6 +430,13 @@ def main() -> int:
     if root is None:
         return 0  # not a Trellis project
 
+    try:
+        release_state = json.loads((root / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        release_state = {}
+    if isinstance(release_state, dict) and release_state.get("schemaVersion") == 1 and release_state.get("disabled") is True:
+        return 0
+
     config = _read_trellis_config(root)
     if prompt_has_skip_keyword(data.get("prompt", ""), _resolve_skip_keyword(config)):
         return 0  # user opted out of the per-turn breadcrumb for this turn

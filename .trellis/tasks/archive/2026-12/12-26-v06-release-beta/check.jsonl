@@ -1,0 +1,11 @@
+{"file":".trellis/tasks/12-26-v06-release-beta/prd.md","reason":"Verify the approved Beta acceptance criteria without inferring host, publication, or production-workload coverage"}
+{"file":".trellis/tasks/12-26-v06-release-beta/design.md","reason":"Check release-state ownership, safe recovery, protected data, and JSONL authority boundaries"}
+{"file":".trellis/tasks/12-26-v06-release-beta/implement.md","reason":"Review implementation progress, validation results, inherited changes, and unresolved graph limitations"}
+{"file":".trellis/tasks/12-26-v06-release-beta/research/evidence-summary.md","reason":"Reconcile synthetic acceptance bundles, candidate-package reproduction, compatibility checks, and benchmark limits"}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Enforce atomic writes, path and symlink guards, ownership, backups, and runtime/template synchronization"}
+{"file":".trellis/spec/cli/backend/commands-update.md","reason":"Preserve no-op, dry-run, migration, protected-directory, and template-hash contracts"}
+{"file":".trellis/spec/cli/backend/commands-lifecycle.md","reason":"Verify release-state diagnostics, disable/enable gates, rollback conflict refusal, and failure semantics"}
+{"file":".trellis/spec/cli/backend/error-handling.md","reason":"Check fail-closed mutation boundaries and preservation of original update errors"}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Apply full-scope TypeScript and Python quality requirements without unrelated cleanup"}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Verify regression coverage, isolated fixtures, and environment restoration"}
+{"file":".trellis/spec/cli/unit-test/integration-patterns.md","reason":"Check lifecycle command integration assertions against real temporary project files"}

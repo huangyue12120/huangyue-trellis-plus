@@ -18,6 +18,13 @@ def _document(path: str) -> dict:
     if not isinstance(value, dict): raise StoreError("input must be a JSON object")
     return value
 
+def _release_state_disabled(worktree_root: Path) -> bool:
+    try:
+        state = json.loads((worktree_root / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
+    except (OSError, TypeError, ValueError):
+        return False
+    return isinstance(state, dict) and state.get("schemaVersion") == 1 and state.get("disabled") is True
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store")
@@ -83,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
                 result = diagnostic_summary(settings.store)
             else:
                 result = automatic_hook(settings, _document(args.input)) if args.command == "auto-hook" else doctor(settings, args.session_id)
-            print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
+            if args.command != "auto-hook" or not _release_state_disabled(settings.root):
+                print(json.dumps(result, ensure_ascii=True, sort_keys=True))
+            return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         executor = EngineeringExecutor(adapter)
         if args.command in PROJECT_COMMANDS:

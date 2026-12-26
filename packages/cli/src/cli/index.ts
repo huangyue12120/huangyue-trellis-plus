@@ -8,6 +8,8 @@ import { upgrade } from "../commands/upgrade.js";
 import { uninstall } from "../commands/uninstall.js";
 import { ablate, restore } from "../commands/ablate.js";
 import { runMem } from "../commands/mem.js";
+import { diagnose } from "../commands/diagnose.js";
+import { disable, enable, rollback } from "../commands/lifecycle.js";
 import {
   runWorkflowCommand,
   WorkflowCommandError,
@@ -18,6 +20,7 @@ import { PACKAGE_NAME, VERSION } from "../constants/version.js";
 import { compareVersions } from "../utils/compare-versions.js";
 import { getConfiguredPlatforms } from "../configurators/index.js";
 import { AI_TOOLS } from "../types/ai-tools.js";
+import { readReleaseState } from "../utils/release-state.js";
 
 // Re-export for backwards compatibility (consumers should prefer constants/version.js)
 export { VERSION, PACKAGE_NAME };
@@ -29,6 +32,14 @@ function checkForUpdates(cwd: string): void {
   const versionFile = path.join(cwd, DIR_NAMES.WORKFLOW, ".version");
 
   if (!fs.existsSync(versionFile)) return;
+  const releaseState = readReleaseState(cwd);
+  if (
+    releaseState.status === "valid" &&
+    releaseState.state.distribution === PACKAGE_NAME &&
+    releaseState.state.disabled
+  ) {
+    return;
+  }
 
   const projectVersion = fs.readFileSync(versionFile, "utf-8").trim();
   const cliVersion = VERSION;
@@ -55,7 +66,10 @@ function checkForUpdates(cwd: string): void {
 
 // Check for updates at CLI startup (only if .trellis exists)
 const cwd = process.cwd();
-if (fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))) {
+if (
+  !process.argv.includes("diagnose") &&
+  fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))
+) {
   checkForUpdates(cwd);
 }
 
@@ -180,6 +194,68 @@ program
       if (process.env.DEBUG || process.env.TRELLIS_DEBUG) {
         console.error(error instanceof Error ? error.stack : error);
       }
+      process.exit(1);
+    }
+  });
+
+program
+  .command("diagnose")
+  .description("Inspect project, release, platform, template, and memory state")
+  .option("--json", "Output machine-readable JSON")
+  .action(async (options: Record<string, unknown>) => {
+    try {
+      await diagnose({ json: options.json as boolean });
+    } catch (error) {
+      console.error(
+        chalk.red("Error:"),
+        error instanceof Error ? error.message : error,
+      );
+      process.exit(1);
+    }
+  });
+
+program
+  .command("disable")
+  .description("Disable supported Trellis hooks and automatic update notices")
+  .action(() => {
+    try {
+      disable();
+    } catch (error) {
+      console.error(
+        chalk.red("Error:"),
+        error instanceof Error ? error.message : error,
+      );
+      process.exit(1);
+    }
+  });
+
+program
+  .command("enable")
+  .description("Enable supported Trellis hooks and automatic update notices")
+  .action(() => {
+    try {
+      enable();
+    } catch (error) {
+      console.error(
+        chalk.red("Error:"),
+        error instanceof Error ? error.message : error,
+      );
+      process.exit(1);
+    }
+  });
+
+program
+  .command("rollback")
+  .description("Restore the latest successful Trellis release backup")
+  .option("--backup <path>", "Explicit .trellis/.backup-* path")
+  .action((options: Record<string, unknown>) => {
+    try {
+      rollback({ backupPath: options.backup as string | undefined });
+    } catch (error) {
+      console.error(
+        chalk.red("Error:"),
+        error instanceof Error ? error.message : error,
+      );
       process.exit(1);
     }
   });

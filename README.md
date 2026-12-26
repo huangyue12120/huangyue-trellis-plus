@@ -96,6 +96,37 @@ supported Codex host, establish project trust, review Hooks through the host's
 approval interface, and restart the session as required by that host. Static
 configuration checks do not establish event delivery or correct recovery.
 
+## Release lifecycle and recovery
+
+The project-local release state lives at
+`.trellis/.release-state.json`. Use the lifecycle commands to inspect or
+control the managed distribution:
+
+```sh
+trellis diagnose --json
+trellis disable
+trellis enable
+trellis rollback
+```
+
+`diagnose` reports the installed/CLI versions, distribution identity, update
+phase, backup health, template manifest, configured platforms, protected paths,
+and JSONL memory readability. `update --dry-run` remains read-only. A real
+update creates a `.trellis/.backup-*` snapshot before managed writes; a failed
+update leaves an `in_progress` state and backup for a safe retry or explicit
+rollback.
+
+`disable` only suppresses supported Trellis automatic Hooks and startup update
+notices. It does not disable the host Hook system, user-authored Hooks, or
+manual `trellis mem` commands. `enable` reverses the project-local flag; start
+a fresh agent session for already-loaded host configuration.
+
+`rollback` selects the explicit `--backup` path, the state-referenced backup,
+or the newest completed backup. It validates paths and fingerprints first,
+refuses to overwrite user edits, and preserves tasks, specs, workspace,
+project identity, memory, and user configuration. A conflict is a deliberate
+failure that lists the paths to review; it does not perform a partial restore.
+
 ## Everyday workflow
 
 Describe the intended outcome in natural language. Trellis reads project

@@ -1,0 +1,5 @@
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Atomic writes, path/symlink safety, backup and ownership gates for lifecycle operations"}
+{"file":".trellis/spec/cli/backend/commands-update.md","reason":"Preserve update planning, no-op, migration and manifest contracts"}
+{"file":".trellis/spec/cli/backend/error-handling.md","reason":"Fail-closed command boundaries and original-error preservation"}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Vitest isolation and behavior-based regression coverage"}
+{"file":".trellis/spec/cli/unit-test/integration-patterns.md","reason":"Temporary project init/update integration fixtures"}
