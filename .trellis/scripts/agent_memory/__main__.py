@@ -9,6 +9,7 @@ from .runtime import HookSettings, automatic_hook, doctor
 from .install import install
 from .diagnostics import diagnostic_summary
 from .executor import EngineeringExecutor, ExecutorResult
+from .verification import VerificationLedger
 
 def _document(path: str) -> dict:
     value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
@@ -41,6 +42,12 @@ def main(argv: list[str] | None = None) -> int:
     resume.add_argument("--input", default="-"); resume.add_argument("--key", required=True)
     commands.add_parser("engineering-status")
     commands.add_parser("engineering-recover")
+    for name in ("verification-start", "verification-terminal", "verification-failure",
+                 "verification-assess", "verification-reevaluate"):
+        verification = commands.add_parser(name)
+        verification.add_argument("--input", default="-")
+        if name in {"verification-start", "verification-terminal", "verification-failure"}:
+            verification.add_argument("--key", required=True)
     snapshot = commands.add_parser("trellis"); snapshot.add_argument("--worktree-root", required=True); snapshot.add_argument("--task-path", required=True)
     recover = commands.add_parser("recover"); recover.add_argument("--source-scope"); recover.add_argument("--max-chars", type=int, default=6000); recover.add_argument("--recent-limit", type=int, default=12)
     hook = commands.add_parser("hook"); hook.add_argument("--input", default="-"); hook.add_argument("--key", required=True); hook.add_argument("--worktree-root", required=True); hook.add_argument("--source-scope"); hook.add_argument("--parent-agent-id"); hook.add_argument("--max-chars", type=int, default=6000)
@@ -62,7 +69,29 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         executor = EngineeringExecutor(adapter)
-        if args.command == "engineering-record":
+        if args.command.startswith("verification-"):
+            ledger = VerificationLedger(adapter)
+            fields = _document(args.input)
+            if args.command == "verification-start":
+                result = ledger.start(fields, idempotency_key=args.key).to_record()
+            elif args.command == "verification-terminal":
+                result = ledger.terminal(fields, idempotency_key=args.key).to_record()
+            elif args.command == "verification-failure":
+                result = ledger.record_failure(fields, idempotency_key=args.key).to_record()
+            elif args.command == "verification-assess":
+                verification_id = fields.get("verification_id")
+                inputs = fields.get("inputs")
+                plan = fields.get("plan")
+                if not isinstance(verification_id, str) or not isinstance(inputs, dict) or not isinstance(plan, dict):
+                    raise StoreError("verification-assess requires verification_id, inputs, and plan objects")
+                result = ledger.assess(verification_id, inputs, plan, source_scope=fields.get("source_scope"))
+            else:
+                approach_id = fields.get("approach_id")
+                premises = fields.get("premises")
+                if not isinstance(approach_id, str) or not isinstance(premises, dict):
+                    raise StoreError("verification-reevaluate requires approach_id and premises objects")
+                result = ledger.reevaluate(approach_id, premises, source_scope=fields.get("source_scope"))
+        elif args.command == "engineering-record":
             result = executor.record(args.evidence_type, _document(args.input), idempotency_key=args.key, state=args.state)
         elif args.command == "engineering-transition":
             result = executor.transition(args.target_state, data=_document(args.input), idempotency_key=args.key)

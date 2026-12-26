@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "label_source": "Preregistered v0.4 requirements, independent of the production classifier",
+  "cases": [
+    {"id": "unchanged", "expected": "reusable_candidate", "necessary_rerun": false},
+    {"id": "unchanged-second-query", "expected": "reusable_candidate", "necessary_rerun": false},
+    {"id": "source-bytes", "expected": "stale", "necessary_rerun": true},
+    {"id": "source-set", "expected": "stale", "necessary_rerun": true},
+    {"id": "uncommitted-state", "expected": "stale", "necessary_rerun": true},
+    {"id": "dependency-lock", "expected": "stale", "necessary_rerun": true},
+    {"id": "configuration", "expected": "stale", "necessary_rerun": true},
+    {"id": "command", "expected": "stale", "necessary_rerun": true},
+    {"id": "working-directory", "expected": "stale", "necessary_rerun": true},
+    {"id": "environment", "expected": "stale", "necessary_rerun": true},
+    {"id": "toolchain", "expected": "stale", "necessary_rerun": true},
+    {"id": "test-scope", "expected": "stale", "necessary_rerun": true},
+    {"id": "checker-version", "expected": "stale", "necessary_rerun": true},
+    {"id": "plan-version", "expected": "stale", "necessary_rerun": true},
+    {"id": "coverage-change", "expected": "stale", "necessary_rerun": true},
+    {"id": "combined-change", "expected": "stale", "necessary_rerun": true},
+    {"id": "missing-source", "expected": "unknown", "necessary_rerun": true},
+    {"id": "missing-source-category", "expected": "unknown", "necessary_rerun": true},
+    {"id": "missing-dependency-category", "expected": "unknown", "necessary_rerun": true},
+    {"id": "missing-configuration-category", "expected": "unknown", "necessary_rerun": true},
+    {"id": "missing-environment", "expected": "unknown", "necessary_rerun": true},
+    {"id": "unknown-impact", "expected": "unknown", "necessary_rerun": true},
+    {"id": "interrupted-start", "expected": "unknown", "necessary_rerun": true},
+    {"id": "deleted-evidence", "expected": "unknown", "necessary_rerun": true},
+    {"id": "tampered-evidence", "expected": "unknown", "necessary_rerun": true},
+    {"id": "future-input-schema", "expected": "unknown", "necessary_rerun": true}
+  ]
+}
