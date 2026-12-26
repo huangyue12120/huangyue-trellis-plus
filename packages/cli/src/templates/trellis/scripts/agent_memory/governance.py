@@ -84,6 +84,90 @@ def _inventory(store: MemoryStore) -> dict[str, str]:
     return dict(sorted(result.items()))
 
 
+def _retention_layer_paths(inventory: Mapping[str, str]) -> dict[str, list[str]]:
+    layers: dict[str, list[str]] = {
+        "raw_events": [],
+        "candidate_intent_correction_summaries": [],
+        "checkpoints": [],
+        "indexes": [],
+        "recovery_tails": [],
+        "diagnostics": [],
+        "managed_backups": [],
+        "logical_deletion_index": [],
+    }
+    for relative in inventory:
+        if relative == "events.jsonl":
+            layers["raw_events"].append(relative)
+        elif relative == "deleted.json":
+            layers["logical_deletion_index"].append(relative)
+        elif relative.startswith("checkpoints/"):
+            layers["checkpoints"].append(relative)
+        elif relative.startswith("semantic/"):
+            layers["indexes"].append(relative)
+        elif relative == "recovery.json" or relative.startswith("recovery-"):
+            layers["recovery_tails"].append(relative)
+        elif relative.startswith("diagnostics/"):
+            layers["diagnostics"].append(relative)
+        elif relative.startswith("backups/"):
+            layers["managed_backups"].append(relative)
+    # Candidate, intent and correction projections are durable events today;
+    # retain the explicit class even when no separate summary file exists.
+    layers["candidate_intent_correction_summaries"] = list(layers["raw_events"])
+    return {name: sorted(paths) for name, paths in layers.items()}
+
+
+def retention_inventory(store: MemoryStore) -> dict[str, Any]:
+    """Describe every managed retention class without exposing event bodies."""
+    with store.transaction():
+        inventory = _inventory(store)
+        layer_paths = _retention_layer_paths(inventory)
+        layers = [
+            {
+                "name": name,
+                "managed": True,
+                "paths": paths,
+                "file_count": len(paths),
+            }
+            for name, paths in layer_paths.items()
+        ]
+        return {
+            "schema_version": 1,
+            "store": str(store.root.resolve()),
+            "inventory": inventory,
+            "retention_layers": layers,
+            "limitations": [
+                "external exports, source documents, filesystem snapshots and global logs are not managed",
+                "retained event headers and content-free tombstones may remain after payload redaction",
+            ],
+        }
+
+
+def _purge_dependency_closure(events: list[Any], roots: set[str]) -> tuple[set[str], set[str]]:
+    """Return selected roots and transitive managed events that depend on them."""
+    by_id = {event.event_id: event for event in events}
+    affected = set(roots)
+    changed = True
+    while changed:
+        changed = False
+        for event in events:
+            if event.event_id in affected:
+                continue
+            payload = event.payload if isinstance(event.payload, Mapping) else {}
+            references: set[str] = set()
+            for field in ("source_event_ids", "depends_on_event_ids"):
+                values = payload.get(field, ())
+                if isinstance(values, (list, tuple, set)):
+                    references.update(item for item in values if isinstance(item, str))
+            if references & affected:
+                affected.add(event.event_id)
+                changed = True
+    missing = roots - set(by_id)
+    if missing:
+        raise StoreError("purge preview references missing events")
+    dependent = affected - roots
+    return affected, dependent
+
+
 def purge_preview(store: MemoryStore, *, event_ids: list[str] | None = None,
                   retention_days: int | None = None, now: datetime | None = None) -> dict[str, Any]:
     with store.transaction():
@@ -101,12 +185,17 @@ def purge_preview(store: MemoryStore, *, event_ids: list[str] | None = None,
                     raise StoreError("retention requires valid captured_at timestamps") from error
                 if captured < cutoff and event.kind != "deletion_marker":
                     targets.add(event.event_id)
-        if targets - {event.event_id for event in events}:
-            raise StoreError("purge preview references missing events")
+        affected, dependent = _purge_dependency_closure(events, targets)
+        by_id = {event.event_id: event for event in events}
+        if any(by_id[event_id].kind == "deletion_marker" for event_id in affected):
+            raise StoreError("purge cannot target structural deletion markers")
         plan = {
             "schema_version": 1, "store": str(store.root.resolve()),
             "event_ids": sorted(targets), "retention_days": retention_days,
+            "dependent_event_ids": sorted(dependent),
+            "affected_event_ids": sorted(affected),
             "inventory": _inventory(store),
+            "retention_layers": retention_inventory(store)["retention_layers"],
             "effect": "redact selected event bodies; reset all managed derived views, diagnostics, recovery tails and backups",
             "limitations": ["external exports, source documents and global logs are not managed"],
         }
@@ -132,7 +221,7 @@ def execute_purge(store: MemoryStore, plan: Mapping[str, Any], *, confirm_token:
             raise StoreError("another purge is pending; resume its reviewed plan")
         if not resuming and plan.get("inventory") != _inventory(store):
             raise StoreError("purge preview is stale; preview again before authorizing")
-        targets = set(plan["event_ids"])
+        targets = set(plan.get("affected_event_ids", plan["event_ids"]))
         if not targets:
             return {"status": "no_matching_events", "physical": False}
         records = store._read_records()

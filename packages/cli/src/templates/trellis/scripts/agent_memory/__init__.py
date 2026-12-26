@@ -10,6 +10,7 @@ from .store import (
 from .adapters import AdapterCapabilities, CodexTrellisAdapter, RecoveryView
 from .semantic import SemanticProjection, project_events
 from .executor import ClaimConflict, EngineeringExecutor, ExecutorError, ExecutorResult
+from .project_memory import ProjectMemory, ProjectMemoryError
 from .verification import VerificationError, VerificationLedger, collect_inputs
 from .contracts import (
     CaptureReceipt,
@@ -43,6 +44,8 @@ __all__ = [
     "ExecutorError",
     "ClaimConflict",
     "ExecutorResult",
+    "ProjectMemory",
+    "ProjectMemoryError",
     "VerificationError",
     "VerificationLedger",
     "collect_inputs",

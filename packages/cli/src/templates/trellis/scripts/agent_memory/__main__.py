@@ -9,7 +9,9 @@ from .runtime import HookSettings, automatic_hook, doctor
 from .install import install
 from .diagnostics import diagnostic_summary
 from .executor import EngineeringExecutor, ExecutorResult
+from .project_cli import PROJECT_COMMANDS, register_project_commands, run_project_command
 from .verification import VerificationLedger
+from .deliberation import DeliberationLedger
 
 def _document(path: str) -> dict:
     value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
@@ -48,6 +50,21 @@ def main(argv: list[str] | None = None) -> int:
         verification.add_argument("--input", default="-")
         if name in {"verification-start", "verification-terminal", "verification-failure"}:
             verification.add_argument("--key", required=True)
+    register_project_commands(commands)
+    deliberation = commands.add_parser("deliberation-record")
+    deliberation.add_argument("--operation", required=True)
+    deliberation.add_argument("--input", default="-")
+    deliberation.add_argument("--key", required=True)
+    deliberation.add_argument("--worktree-root")
+    for name in ("intent-view", "correction-view"):
+        view = commands.add_parser(name)
+        view.add_argument("--max-items", type=int)
+        view.add_argument("--omit-source", action="store_true")
+        view.add_argument("--worktree-root")
+    for name in ("intent-render", "correction-render"):
+        render = commands.add_parser(name)
+        render.add_argument("--max-chars", type=int, default=6000)
+        render.add_argument("--worktree-root")
     snapshot = commands.add_parser("trellis"); snapshot.add_argument("--worktree-root", required=True); snapshot.add_argument("--task-path", required=True)
     recover = commands.add_parser("recover"); recover.add_argument("--source-scope"); recover.add_argument("--max-chars", type=int, default=6000); recover.add_argument("--recent-limit", type=int, default=12)
     hook = commands.add_parser("hook"); hook.add_argument("--input", default="-"); hook.add_argument("--key", required=True); hook.add_argument("--worktree-root", required=True); hook.add_argument("--source-scope"); hook.add_argument("--parent-agent-id"); hook.add_argument("--max-chars", type=int, default=6000)
@@ -69,7 +86,22 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=True, sort_keys=True)); return 0
         scope = EventScope.from_mapping(_document(args.scope)); adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         executor = EngineeringExecutor(adapter)
-        if args.command.startswith("verification-"):
+        if args.command in PROJECT_COMMANDS:
+            result = run_project_command(args, adapter, _document)
+        elif args.command == "deliberation-record":
+            ledger = DeliberationLedger(adapter, args.worktree_root)
+            result = ledger.record(args.operation, _document(args.input), args.key).to_record()
+        elif args.command in {"intent-view", "correction-view", "intent-render", "correction-render"}:
+            ledger = DeliberationLedger(adapter, args.worktree_root)
+            if args.command == "intent-view":
+                result = ledger.intent_view(max_items=args.max_items, include_source=not args.omit_source)
+            elif args.command == "correction-view":
+                result = ledger.correction_view(max_items=args.max_items, include_source=not args.omit_source)
+            elif args.command == "intent-render":
+                result = {"rendered": ledger.render_intent(max_chars=args.max_chars)}
+            else:
+                result = {"rendered": ledger.render_correction(max_chars=args.max_chars)}
+        elif args.command.startswith("verification-"):
             ledger = VerificationLedger(adapter)
             fields = _document(args.input)
             if args.command == "verification-start":

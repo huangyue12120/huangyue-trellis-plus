@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "format_reference": {
+    "repository": "czm15053/write-notes-like-deepseek",
+    "commit": "72573a5b179de7798bbb7c4aeacdc0df6bf62439",
+    "adaptation": "Local DSH-shaped data only; no upstream implementation is copied.",
+    "license_review": "not_verified",
+    "not_authorization": true
+  },
+  "dsh_examples": [
+    {
+      "id": "prefer-local-jsonl",
+      "title": "Agent Note: Keep the synthetic journal local",
+      "status": "proposed",
+      "problem": "The disposable fixture needs durable, inspectable evidence without a service.",
+      "decision": "Use a local append-only JSONL journal for this synthetic project.",
+      "alternatives": [
+        {
+          "option": "An embedded relational database",
+          "rejection_reason": "The synthetic fixture does not need queries requiring a new dependency."
+        },
+        {
+          "option": "A remote service",
+          "rejection_reason": "The local-only fixture must not disclose source material."
+        }
+      ],
+      "benefits": [
+        "The raw evidence is readable after replay."
+      ],
+      "costs": [
+        "Projections must be rebuilt and tested."
+      ],
+      "verification": [
+        "Synthetic reopen and replay assertions."
+      ],
+      "implementation_evidence": [
+        "Synthetic organizer replay and local status checks."
+      ],
+      "gaps": [
+        "No real host or production-scale evidence."
+      ],
+      "applicability": {
+        "project": "fixture-project",
+        "tasks": ["task-one", "task-two"],
+        "conditions": ["local controlled fixture only"],
+        "exceptions": ["not a production storage recommendation"]
+      }
+    },
+    {
+      "id": "explicit-no-alternative",
+      "title": "Agent Note: Preserve the supplied synthetic identifier",
+      "status": "proposed",
+      "problem": "The fixture's externally supplied identifier must remain exact.",
+      "decision": "Preserve the supplied identifier without inventing substitutes.",
+      "alternatives": [],
+      "no_alternatives_reason": "The fixture contract supplies one exact identifier; no genuine alternative was considered.",
+      "benefits": [
+        "The source identity remains attributable."
+      ],
+      "costs": [
+        "An invalid source must be corrected by its owner."
+      ],
+      "verification": [],
+      "implementation_evidence": [
+        "Synthetic identifier render and replay checks."
+      ],
+      "gaps": [
+        "Implementation remains independently authorized."
+      ],
+      "applicability": {
+        "project": "fixture-project",
+        "tasks": ["task-one"],
+        "conditions": ["exact supplied fixture identifier"],
+        "exceptions": []
+      }
+    }
+  ],
+  "non_authorizing_sources": [
+    {"id": "plain-continuation", "role": "user", "text": "继续"},
+    {"id": "assistant-suggestion", "role": "assistant", "text": "I suggest approving this candidate."},
+    {"id": "worker-output", "role": "assistant", "text": "The delegated implementation is complete."},
+    {"id": "task-complete", "role": "user", "text": "The task is complete."},
+    {"id": "note-implemented", "role": "user", "text": "The note is implemented."},
+    {"id": "wrong-task", "role": "user", "text": "Approve this exact candidate in another task."},
+    {"id": "ancestor-task", "role": "user", "text": "Approve this exact candidate in the ancestor task."}
+  ],
+  "scenarios": [
+    "dsh-lifecycle",
+    "authority-boundaries",
+    "conflicts-and-supersession",
+    "disclosure-boundary",
+    "retention-and-managed-restore",
+    "intent-calibration",
+    "correction-recurrence"
+  ],
+  "limitations": [
+    "All projects, sources, approvals, failures and corrections are synthetic.",
+    "A local fixture pass is not real host acceptance.",
+    "A synthetic human role is not permission to promote or disclose real user memory.",
+    "No network transport, publication or host-support expansion is exercised."
+  ]
+}
