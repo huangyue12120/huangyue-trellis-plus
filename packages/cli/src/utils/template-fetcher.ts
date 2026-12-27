@@ -671,6 +671,9 @@ function classifyGitError(
     stage !== "clone" &&
     (lower.includes("couldn't find remote ref") ||
       lower.includes("could not find remote ref") ||
+      lower.includes("remote ref does not exist") ||
+      lower.includes("unable to find remote ref") ||
+      lower.includes("无法找到远程引用") ||
       lower.includes("invalid reference") ||
       lower.includes("reference is not a tree") ||
       lower.includes("pathspec"))
