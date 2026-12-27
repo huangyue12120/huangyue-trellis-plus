@@ -1,0 +1,11 @@
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/prd.md","reason":"Audit all six acceptance criteria and bounded P2 support claims."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/design.md","reason":"Check exact scope, task authority before MemoryStore, cross-host provenance and no Hook mutation."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/implement.md","reason":"Check source/template tests, failure injection, graph review and inherited-change preservation."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/research/host-contract.md","reason":"Do not turn version-unmatched docs or asset probes into native recovery guarantees."}
+{"file":".trellis/spec/backend/memory-contracts.md","reason":"Memory source, approval, checkpoint/replay and six-field ownership contracts."}
+{"file":".trellis/spec/cli/backend/host-memory-adapters.md","reason":"Independent host protocols and truthful evidence/status boundaries."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Reject path escapes and symlinks, preserve old config on failed atomic replace."}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"Python compatibility/types and byte parity for shipped runtime."}
+{"file":".trellis/spec/cli/backend/platform-integration.md","reason":"Init/update collector and unrelated asset preservation."}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Repository review and lint/typecheck/build/test conventions."}
+{"file":".trellis/spec/cli/unit-test/integration-patterns.md","reason":"Real subprocess/temporary-filesystem evidence and negative mutation assertions."}

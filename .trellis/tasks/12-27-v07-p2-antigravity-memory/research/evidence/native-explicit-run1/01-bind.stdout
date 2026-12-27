@@ -1,0 +1,1 @@
+{"backup": "/tmp/agentmemory-antigravity-native-20261227-run1/.trellis/agent-memory-antigravity.json.bak-e11d1f9e3995430587a76a115670a62c", "scope": {"agent_id": "fixture-seeder", "project_id": "p2-native-synthetic", "run_id": "probe-source-run", "session_id": "explicit-source", "task_id": "p2-native-explicit", "worktree_id": "isolated-worktree"}, "status": "bound"}

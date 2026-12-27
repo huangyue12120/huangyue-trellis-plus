@@ -1,0 +1,79 @@
+[
+  {
+    "argv": [
+      "/usr/bin/python3",
+      "-m",
+      "agent_memory.antigravity_cli",
+      "install",
+      "--worktree-root",
+      "/tmp/agentmemory-antigravity-native-20261227-run1",
+      "--project-id",
+      "p2-native-synthetic",
+      "--worktree-id",
+      "isolated-worktree"
+    ],
+    "exit": 0
+  },
+  {
+    "argv": [
+      "/usr/bin/python3",
+      "-m",
+      "agent_memory.antigravity_cli",
+      "bind",
+      "--worktree-root",
+      "/tmp/agentmemory-antigravity-native-20261227-run1",
+      "--session-id",
+      "explicit-source",
+      "--scope",
+      "{\"project_id\": \"p2-native-synthetic\", \"worktree_id\": \"isolated-worktree\", \"task_id\": \"p2-native-explicit\", \"session_id\": \"explicit-source\", \"agent_id\": \"fixture-seeder\", \"run_id\": \"probe-source-run\"}",
+      "--task-path",
+      ".trellis/tasks/p2-native-explicit"
+    ],
+    "exit": 0
+  },
+  {
+    "argv": [
+      "/usr/bin/python3",
+      "-m",
+      "agent_memory.antigravity_cli",
+      "checkpoint",
+      "--worktree-root",
+      "/tmp/agentmemory-antigravity-native-20261227-run1",
+      "--session-id",
+      "explicit-source"
+    ],
+    "exit": 0
+  },
+  {
+    "argv": [
+      "/usr/bin/python3",
+      "-m",
+      "agent_memory.antigravity_cli",
+      "bind",
+      "--worktree-root",
+      "/tmp/agentmemory-antigravity-native-20261227-run1",
+      "--session-id",
+      "explicit-destination",
+      "--scope",
+      "{\"project_id\": \"p2-native-synthetic\", \"worktree_id\": \"isolated-worktree\", \"task_id\": \"p2-native-explicit\", \"session_id\": \"explicit-destination\", \"agent_id\": \"fixture-reader\", \"run_id\": \"probe-destination-run\"}",
+      "--task-path",
+      ".trellis/tasks/p2-native-explicit",
+      "--source-scope",
+      "{\"project_id\": \"p2-native-synthetic\", \"worktree_id\": \"isolated-worktree\", \"task_id\": \"p2-native-explicit\", \"session_id\": \"explicit-source\", \"agent_id\": \"fixture-seeder\", \"run_id\": \"probe-source-run\"}"
+    ],
+    "exit": 0
+  },
+  {
+    "argv": [
+      "/usr/bin/python3",
+      "-m",
+      "agent_memory.antigravity_cli",
+      "resume",
+      "--worktree-root",
+      "/tmp/agentmemory-antigravity-native-20261227-run1",
+      "--session-id",
+      "explicit-destination"
+    ],
+    "exit": 0
+  }
+]

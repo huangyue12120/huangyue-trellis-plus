@@ -1,0 +1,11 @@
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/prd.md","reason":"Implement only the explicitly authorized P2 manual-memory candidate; preserve no-hook and evidence boundaries."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/design.md","reason":"Exact change boundary, binding authority, cross-host recovery, atomic opt-in config and collector integration."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/implement.md","reason":"Implementation order, ownership, validation gates and no commit/push/release."}
+{"file":".trellis/tasks/12-27-v07-p2-antigravity-memory/research/host-contract.md","reason":"Native agy 1.6.4 headless discovery evidence and version-unmatched Hook limitations."}
+{"file":".trellis/spec/backend/memory-contracts.md","reason":"Six-axis scope, source provenance, checkpoints, recovery and authority invariants."}
+{"file":".trellis/spec/cli/backend/host-memory-adapters.md","reason":"Reuse exact-scope adapter mechanics without mixing native host protocols."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Containment, atomic writes, symlink refusal and preservation/backup gates."}
+{"file":".trellis/spec/cli/backend/script-conventions.md","reason":"Python 3.9 stdlib-only runtime, type checks and byte-identical twin trees."}
+{"file":".trellis/spec/cli/backend/platform-integration.md","reason":"Single collector for init/update and platform asset ownership."}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Keep changes minimal and run repository lint/typecheck/build checks."}
+{"file":".trellis/spec/cli/unit-test/integration-patterns.md","reason":"Use real temp filesystem/CLI integration, fresh processes and evidence artifacts."}

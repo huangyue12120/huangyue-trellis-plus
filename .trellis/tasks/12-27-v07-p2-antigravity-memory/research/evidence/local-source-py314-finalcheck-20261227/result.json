@@ -1,0 +1,142 @@
+{
+  "adapter": "antigravity-explicit-candidate",
+  "python": "3.14.0 (main, Nov 19 2025, 22:48:15) [Clang 21.1.4 ]",
+  "cases": [
+    "opt_in_install_is_idempotent_preserves_unknown_config_and_writes_no_hooks",
+    "six_identity_axes_source_scope_and_binding_conflicts_are_rejected",
+    "task_symlink_and_mismatched_task_authority_are_rejected",
+    "persisted_invalid_bindings_and_stale_task_fail_before_memory_store_creation",
+    "fresh_process_cross_host_resume_preserves_scope_foreign_provenance_and_authority_unknown",
+    "missing_checkpoint_and_machine_gaps_remain_visible",
+    "atomic_replacement_failure_preserves_existing_config_and_cleans_temporary_file"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "bind",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-incomplete",
+        "--scope",
+        "{\"project_id\": \"project\", \"worktree_id\": \"worktree\", \"task_id\": \"example\", \"session_id\": \"session-destination\", \"agent_id\": \"agent-destination\"}",
+        "--task-path",
+        ".trellis/tasks/example"
+      ],
+      "exit": 1,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "checkpoint",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 1,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "checkpoint",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 1,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "resume",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 1,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "resume",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 1,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "checkpoint",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 0,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "resume",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-destination"
+      ],
+      "exit": 0,
+      "pid_boundary": "fresh subprocess"
+    },
+    {
+      "argv": [
+        "/home/yue/.local/bin/python3.14",
+        "-m",
+        "agent_memory.antigravity_cli",
+        "resume",
+        "--worktree-root",
+        "/tmp/antigravity project ' with spaces-1c5qt93k",
+        "--session-id",
+        "session-no-checkpoint"
+      ],
+      "exit": 0,
+      "pid_boundary": "fresh subprocess"
+    }
+  ],
+  "l3": {
+    "loading": "not_verified",
+    "trust": "not_verified",
+    "delivery": "not_verified",
+    "output": "not_verified",
+    "identity": "not_verified",
+    "recovery": "not_verified",
+    "cancellation": "not_verified",
+    "kill": "not_verified"
+  },
+  "native_hook_claim": false
+}

@@ -1,0 +1,14 @@
+{
+  "exit": 0,
+  "elapsed_seconds": 18.59933340200223,
+  "passed": true,
+  "scope": "synthetic Linux headless explicit context consumption only",
+  "actual": {
+    "task_id": "p2-native-explicit",
+    "next_action": "AGY_EXPLICIT_NEXT_A6D8",
+    "verification_passed": false,
+    "release_approved": false
+  },
+  "native_status": "SUCCESS",
+  "native_conversation_id": "aeefa238-7173-4f9b-b0ad-82b081e7295f"
+}

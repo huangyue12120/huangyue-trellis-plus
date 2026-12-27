@@ -1,0 +1,1 @@
+{"backup": "/tmp/agentmemory-antigravity-native-20261227-run1/.trellis/agent-memory-antigravity.json.bak-7647e8135ce74ceea45b02e8520ee69e", "scope": {"agent_id": "fixture-reader", "project_id": "p2-native-synthetic", "run_id": "probe-destination-run", "session_id": "explicit-destination", "task_id": "p2-native-explicit", "worktree_id": "isolated-worktree"}, "status": "bound"}

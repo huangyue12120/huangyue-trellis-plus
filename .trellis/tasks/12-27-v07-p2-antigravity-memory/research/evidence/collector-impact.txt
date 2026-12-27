@@ -1,0 +1,113 @@
+
+  GitNexus Impact (1.6.12)
+{"level":40,"time":1798368006780,"name":"gitnexus","msg":"GitNexus: FTS extension unavailable; continuing without FTS features. load-only policy (no install attempted); LOAD fts failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts."}
+{
+  "target": {
+    "id": "Function:packages/cli/src/configurators/antigravity.ts:collectAntigravityTemplates",
+    "name": "collectAntigravityTemplates",
+    "type": "Function",
+    "filePath": "packages/cli/src/configurators/antigravity.ts"
+  },
+  "direction": "upstream",
+  "impactedCount": 1,
+  "risk": "LOW",
+  "riskSharedAxes": "LOW",
+  "riskScale": {
+    "comparableAcrossKinds": true,
+    "unusedAxes": []
+  },
+  "epistemic": "exact",
+  "summary": {
+    "direct": 1,
+    "processes_affected": 1,
+    "modules_affected": 1
+  },
+  "byDepthCounts": {
+    "1": 1
+  },
+  "affected_processes": [
+    {
+      "name": "configure",
+      "type": "Function",
+      "filePath": "packages/cli/src/configurators/index.ts",
+      "affected_process_count": 9,
+      "total_hits": 9,
+      "earliest_broken_step": 1
+    }
+  ],
+  "affected_modules": [
+    {
+      "name": "Configurators",
+      "hits": 1,
+      "impact": "direct"
+    }
+  ],
+  "byDepth": {
+    "1": [
+      {
+        "depth": 1,
+        "id": "Function:packages/cli/src/configurators/index.ts:fromTemplates.configure@79:4",
+        "name": "configure",
+        "filePath": "packages/cli/src/configurators/index.ts",
+        "relationType": "CALLS",
+        "confidence": 0.7,
+        "processes": [
+          {
+            "id": "proc_509_configure",
+            "label": "Configure → ToPosix",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_253_configure",
+            "label": "Configure → GetRelativePath",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_397_configure",
+            "label": "Configure → GetPythonCommandForPlatform",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_228_configure",
+            "label": "Configure → ReadTemplate",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_279_configure",
+            "label": "Configure → EnsureDir",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_227_configure",
+            "label": "Configure → ListMarkdownFiles",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_91_configure",
+            "label": "Configure → CollectSkillTemplates",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_55_configure",
+            "label": "Configure → WriteFileAtomic",
+            "processType": "cross_community",
+            "step": 1
+          },
+          {
+            "id": "proc_241_configure",
+            "label": "Configure → FilterCommands",
+            "processType": "cross_community",
+            "step": 1
+          }
+        ]
+      }
+    ]
+  }
+}

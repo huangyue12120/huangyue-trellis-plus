@@ -2,16 +2,18 @@
 
 ## 1. Scope / Trigger
 
-Applies to `.trellis/scripts/agent_memory/claude*.py`, `copilot*.py`, their
+Applies to `.trellis/scripts/agent_memory/claude*.py`, `copilot*.py`,
+`antigravity*.py`, their
 byte-identical twins under `packages/cli/src/templates/trellis/scripts/agent_memory/`,
-and the dedicated `test/scripts/agent-memory-{claude,copilot}*` fixtures.
-These are independent, opt-in Linux/POSIX command-hook adapters, not new
-storage schemas or automatic host-support guarantees. Preserve existing Codex,
+and the dedicated `test/scripts/agent-memory-{claude,copilot,antigravity}*` fixtures.
+Claude and Copilot are independent, opt-in Linux/POSIX command-hook adapters;
+Antigravity is an explicit-only candidate with no installed native hooks.
+These are not new storage schemas or automatic host-support guarantees. Preserve existing Codex,
 shared storage, checkpoint and semantic authority contracts.
 
 ## 2. Signatures
 
-Both entry points expose the following command choices:
+The Claude and Copilot entry points expose the following command choices:
 
 ```text
 python3 -m agent_memory.claude_cli COMMAND --worktree-root PATH [OPTIONS]
@@ -24,6 +26,17 @@ Common options are `--project-id`, `--worktree-id`, `--store`, `--session-id`,
 Scope options contain JSON objects with all six `EventScope` identity fields.
 Copilot additionally accepts `--event-name` for the installed hook dispatch.
 Command-specific prerequisites must be validated rather than inferred.
+
+The Antigravity candidate exposes only explicit operations:
+
+```text
+python3 -m agent_memory.antigravity_cli COMMAND --worktree-root PATH [OPTIONS]
+COMMAND = install | bind | doctor | manifest | checkpoint | resume
+```
+
+Its `--scope` and optional `--source-scope` are complete six-field JSON objects.
+There is no `hook` or automatic `capture` operation. Native conversation
+continuation is not a substitute for explicit memory ownership.
 
 For a read-only inspection of an explicitly selected project:
 
@@ -49,6 +62,32 @@ PYTHONPATH=.trellis/scripts python3 -m agent_memory.copilot_cli doctor \
   Destination project, worktree and task must match; retain the source session,
   agent, run, adapter and event provenance. Never select the current/latest task
   or checkpoint as a substitute for explicit ownership.
+
+### Antigravity explicit candidate
+
+- Manage only `.trellis/agent-memory-antigravity.json`. Preserve unknown fields
+  and unrelated adapter, trust, skill and hook files. Initialization ships
+  the explicit-memory skill but does not enable its opt-in configuration.
+- Require an explicit absolute worktree, a contained store, and a live direct
+  child of `.trellis/tasks` with matching `task.json` identity and regular
+  `prd.md`. Reject managed symlinks and path escapes. Revalidate persisted
+  binding revision, all identity axes, source scope and task authority before
+  constructing `MemoryStore`, not only when first binding.
+- Exact bind retries are idempotent; changed task, scope or source is a
+  conflict. A moved or stale installation must be repaired explicitly.
+- Reuse core task checkpoint and `recovery_view()` behavior without borrowing
+  any Codex native hook response. Preserve the core task-memory projection and
+  foreign adapter/event provenance on explicit same-task source handoff.
+- Return bounded JSON context with source/destination scopes and independent
+  machine-readable gaps. Truncating rendered context must not hide gaps or
+  convert missing evidence into approval, verification or task acceptance.
+- Keep `.agent/workflows` and `.agent/skills` ownership. Do not migrate to a
+  shared `.agents/skills` directory merely because rolling documentation
+  lists it as the default.
+- Manifest manual configuration separately from native capabilities. There
+  are no native hook events in this candidate; automatic delivery, compact,
+  child-agent, session-end, fork/rewind and kill behavior remain unknown.
+  Do not hardcode a developer's installed host version as a runtime guarantee.
 
 ### Event and output boundaries
 
@@ -93,6 +132,8 @@ host's evidence or claim SDK/cloud/editor/native-subagent compatibility.
 | End-hook dispatch | Bounded observation only; no checkpoint or semantic maintenance |
 | Read-only doctor or local fixture success | No upgrade of any real-host L3 field |
 | Hook disabled | No automatic capture claim; explicit manual recovery remains available |
+| Antigravity explicit-only candidate | No native hook writes/response; bounded JSON and visible machine-readable gaps |
+| Invalid Antigravity task authority | Reject before opening or mutating the store, including after a prior valid bind |
 
 ## 5. Good / Base / Bad Cases
 
@@ -111,6 +152,7 @@ From the repository root:
 pnpm --dir packages/cli exec vitest run \
   test/scripts/agent-memory-claude.integration.test.ts \
   test/scripts/agent-memory-copilot.integration.test.ts \
+  test/scripts/agent-memory-antigravity.integration.test.ts \
   test/templates/claude.test.ts test/templates/copilot.test.ts
 ```
 
@@ -123,6 +165,18 @@ source handoff and bounded end behavior without claiming host shutdown success.
 Retain actual command exits, raw artifacts and independent host L3 statuses;
 setup exceptions are not passes. Run CLI lint/typecheck/build, adapter Python
 typecheck/compilation and existing memory/template regressions.
+
+For Antigravity additionally test fresh-process explicit recovery, all six
+identity axes, foreign-source provenance and core task-memory preservation,
+small-budget gap visibility, invalid/stale task rejection before store
+creation, and atomic config-replacement failure with no temporary residue.
+Use real collector/configurator init and update paths to check rendered
+skill bytes, idempotency and the absence of default memory/hook enablement.
+
+The local `agy 1.6.4` Linux headless synthetic asset-discovery evidence is
+recorded in task `12-27-v07-p2-antigravity-memory`. It is not a version-pinned
+hook contract or TUI/ACP/automatic recovery acceptance. Keep runtime fixtures,
+native asset discovery and explicit-context consumption as separate rows.
 
 ## 7. Wrong vs Correct
 

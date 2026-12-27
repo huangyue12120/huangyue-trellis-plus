@@ -18,7 +18,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Script Conventions](./script-conventions.md) | Python script standards for .trellis/scripts/ | Done |
 | [Project Memory and Governance](./agent-memory-project.md) | Reviewed project memory, sourced intent/corrections, disclosure and managed retention | Done |
 | [Optional Herdr MCP Adapter](./herdr-mcp.md) | Fixed MCP stdio contract, exact scope authorization, durable retry evidence, local fallback and experimental native transport | Done |
-| [Experimental Host Memory Adapters](./host-memory-adapters.md) | Independent Claude/Copilot CLI normalization, explicit binding, opt-in installation, recovery and local-vs-host evidence | Done |
+| [Experimental Host Memory Adapters](./host-memory-adapters.md) | Independent Claude/Copilot protocols, Antigravity explicit-only candidate, binding, opt-in installation and local-vs-host evidence | Done |
 | [Error Handling](./error-handling.md) | Error types, handling strategies | Done |
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | Done |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | Done |
@@ -52,7 +52,7 @@ Before writing backend code, read the relevant guidelines based on your task:
 - Script work → [script-conventions.md](./script-conventions.md)
 - Editing `agent_memory/project_memory.py`, `deliberation.py`, disclosure or their CLI/governance integration → [agent-memory-project.md](./agent-memory-project.md)
 - Editing `agent_memory/herdr_facade.py`, `herdr_mcp.py`, `herdr_transport.py`, or their bundled copies → [herdr-mcp.md](./herdr-mcp.md)
-- Editing `agent_memory/claude*.py`, `copilot*.py`, their bundled copies, or host-memory fixtures → [host-memory-adapters.md](./host-memory-adapters.md)
+- Editing `agent_memory/claude*.py`, `copilot*.py`, `antigravity*.py`, their bundled copies, or host-memory fixtures → [host-memory-adapters.md](./host-memory-adapters.md)
 - Migration system → [migrations.md](./migrations.md)
 - Writing/deleting/moving/overwriting files in a user repo (any `writeFileSync`, `rmSync`, `renameSync`, `shutil.move`, or user/agent-supplied path segment) → [filesystem-safety.md](./filesystem-safety.md)
 - Cutting a release / cross-branch submodule coordination / manifest continuity / npm publishing → [release-process.md](./release-process.md)

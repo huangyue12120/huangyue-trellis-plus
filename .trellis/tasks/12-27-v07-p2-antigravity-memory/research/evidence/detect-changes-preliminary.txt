@@ -1,0 +1,9 @@
+
+  GitNexus Detect Changes (1.6.12)
+{"level":40,"time":1798368399984,"name":"gitnexus","msg":"GitNexus: FTS extension unavailable; continuing without FTS features. load-only policy (no install attempted); LOAD fts failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts."}
+变更：5 个文件，1 个符号
+受影响流程：0
+风险等级：low
+
+已变更符号：
+  Function collectAntigravityTemplates → packages/cli/src/configurators/antigravity.ts
