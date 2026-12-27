@@ -1,0 +1,134 @@
+# Experimental Host Memory Adapters
+
+## 1. Scope / Trigger
+
+Applies to `.trellis/scripts/agent_memory/claude*.py`, `copilot*.py`, their
+byte-identical twins under `packages/cli/src/templates/trellis/scripts/agent_memory/`,
+and the dedicated `test/scripts/agent-memory-{claude,copilot}*` fixtures.
+These are independent, opt-in Linux/POSIX command-hook adapters, not new
+storage schemas or automatic host-support guarantees. Preserve existing Codex,
+shared storage, checkpoint and semantic authority contracts.
+
+## 2. Signatures
+
+Both entry points expose the following command choices:
+
+```text
+python3 -m agent_memory.claude_cli COMMAND --worktree-root PATH [OPTIONS]
+python3 -m agent_memory.copilot_cli COMMAND --worktree-root PATH [OPTIONS]
+COMMAND = install | bind | doctor | hook | capture | checkpoint | resume | manifest
+```
+
+Common options are `--project-id`, `--worktree-id`, `--store`, `--session-id`,
+`--scope`, `--source-scope`, `--task-path` and `--input`.
+Scope options contain JSON objects with all six `EventScope` identity fields.
+Copilot additionally accepts `--event-name` for the installed hook dispatch.
+Command-specific prerequisites must be validated rather than inferred.
+
+For a read-only inspection of an explicitly selected project:
+
+```sh
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.copilot_cli doctor \
+  --worktree-root "$worktree_root"
+```
+
+## 3. Contracts
+
+### Installation and binding
+
+- Installation is opt-in and project-local. Preserve unrelated handlers and
+  trust settings; back up replacements and use atomic file writes. Do not
+  enable memory in the developer's checkout merely to test an installer.
+- Generated wrappers use explicit absolute worktree, runtime and interpreter
+  paths. A moved installation requires reinstall/diagnosis, not task guessing.
+- Bind an exact host session to
+  `project_id/worktree_id/task_id/session_id/agent_id/run_id`, a positive binding
+  revision and a contained authoritative task path. Reject stale, conflicting
+  or symlinked task authority before assigning scope.
+- Cross-session or cross-host recovery names the complete source scope.
+  Destination project, worktree and task must match; retain the source session,
+  agent, run, adapter and event provenance. Never select the current/latest task
+  or checkpoint as a substitute for explicit ownership.
+
+### Event and output boundaries
+
+- Claude uses its own event names and payload fields. SessionStart recovery
+  uses its event-specific additional-context response. Tool success, tool
+  failure and native task observations remain distinct.
+- Copilot uses CLI camelCase inputs such as `sessionId`, `cwd` and `timestamp`.
+  Its SessionStart response uses top-level `additionalContext`, not Claude's
+  `hookSpecificOutput`. Submitted-prompt command hooks do not return an
+  injection response.
+- Keep submitted and transformed Copilot prompts distinguishable. Neither
+  transformed content nor a retained digest establishes an untouched human
+  original or user approval. Collection exclusions must be reflected in
+  provenance and `_envelope.coverage.original_available`.
+- Preserve neutral envelope/source evidence and exact retry/conflict behavior.
+  Missing native event identity remains ambiguous; do not invent exact IDs.
+- Stop/end and tool/native-task completion are observations, not verification,
+  Trellis acceptance, external-operation authority or memory promotion.
+  End hooks perform bounded capture only; checkpoint/semantic work is deferred.
+- Disabled/missing hooks retain explicit `capture`, `checkpoint` and `resume`.
+  Recovery quotes bounded evidence and exposes interruptions and missing data.
+
+### Evidence levels
+
+`doctor` inspects configuration without changing it. Configured handlers,
+local fixtures and executable inventory do not prove host admission or output
+consumption. Each host separately retains `loading`, `trust`, `delivery`,
+`output`, `identity`, `recovery`, `cancellation` and `kill` as `not_verified`
+until directly observed for its exact version and mode. Do not borrow another
+host's evidence or claim SDK/cloud/editor/native-subagent compatibility.
+
+## 4. Validation & Error Matrix
+
+| Condition | Required result |
+| --- | --- |
+| Malformed payload, wrong host/session identity or invalid binding | Diagnostic/rejection before ledger mutation |
+| Stale task, escaped/symlinked path or mismatched scope axis | Reject; do not fall back to current/latest task |
+| Identical native-event retry | Original persisted event/cursor; no duplicate append |
+| Changed content under an existing key | Conflict with unchanged ledger |
+| Missing original content or excluded prompt | Honest availability/provenance and visible recovery gap |
+| Interrupted tool or absent end event | Unknown outcome/gap, never invented success |
+| End-hook dispatch | Bounded observation only; no checkpoint or semantic maintenance |
+| Read-only doctor or local fixture success | No upgrade of any real-host L3 field |
+| Hook disabled | No automatic capture claim; explicit manual recovery remains available |
+
+## 5. Good / Base / Bad Cases
+
+- Good: explicitly hand a Claude source scope to a same-task Copilot session,
+  retain the foreign adapter provenance and exclude other worktrees/tasks.
+- Base: install twice and retry an identical event without duplicating owned
+  hooks, changing trust or replacing the ledger.
+- Bad: equate Copilot transformed content with a confirmed human instruction.
+- Bad: restore another session's latest checkpoint without naming its source.
+
+## 6. Tests Required
+
+From the repository root:
+
+```sh
+pnpm --dir packages/cli exec vitest run \
+  test/scripts/agent-memory-claude.integration.test.ts \
+  test/scripts/agent-memory-copilot.integration.test.ts \
+  test/templates/claude.test.ts test/templates/copilot.test.ts
+```
+
+Run both Python fixtures against source and bundled runtimes with fresh
+`--evidence-dir` paths. Assert byte parity, per-event response shape, raw/source
+provenance, every scope axis, conflicts without mutation, metadata/exclusion
+negatives, opt-in preservation and disabled-hook manual recovery.
+Restart evidence must use a different process. Cover explicit cross-host
+source handoff and bounded end behavior without claiming host shutdown success.
+Retain actual command exits, raw artifacts and independent host L3 statuses;
+setup exceptions are not passes. Run CLI lint/typecheck/build, adapter Python
+typecheck/compilation and existing memory/template regressions.
+
+## 7. Wrong vs Correct
+
+Wrong: an installed hook, successful tool, native task completion or persisted
+receipt proves automatic recovery, business verification or approval.
+
+Correct: record the scoped observation, keep verification/authority unknown,
+expose missing evidence and use explicit checkpoint/resume when host delivery
+has not been observed.
