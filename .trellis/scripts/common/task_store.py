@@ -56,6 +56,7 @@ from .paths import (
     get_tasks_dir,
 )
 from .safe_commit import (
+    _stderr_indicates_ignored,
     print_gitignore_warning,
     safe_archive_paths_to_add,
     safe_git_add,
@@ -1590,7 +1591,7 @@ def _auto_commit_archive(
 
     success, _, err = safe_git_add(paths, repo_root, retry_on_index_lock=True)
     if not success:
-        if err and "ignored by" in err.lower():
+        if _stderr_indicates_ignored(err):
             print_gitignore_warning(paths)
         elif stderr_indicates_index_lock(err):
             _print_index_lock_warning(

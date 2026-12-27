@@ -67,6 +67,7 @@ from common.git import branch_exists_locally, run_git
 from common.io import write_text_atomic
 from common.log import Colors, colored
 from common.safe_commit import (
+    _stderr_indicates_ignored,
     print_gitignore_warning,
     safe_git_add,
     safe_trellis_paths_to_add,
@@ -1129,7 +1130,7 @@ def _auto_commit_workspace(repo_root: Path) -> str:
 
     success, _, err = safe_git_add(paths, repo_root)
     if not success:
-        if err and "ignored by" in err.lower():
+        if _stderr_indicates_ignored(err):
             print_gitignore_warning(paths)
             return COMMIT_BLOCKED
         print(

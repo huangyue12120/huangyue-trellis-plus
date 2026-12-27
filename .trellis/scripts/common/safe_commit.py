@@ -203,8 +203,27 @@ def _stderr_indicates_ignored(stderr: str) -> bool:
     """git add error indicates the path is excluded by .gitignore."""
     if not stderr:
         return False
-    lowered = stderr.lower()
-    return "ignored by" in lowered
+    lowered = stderr.casefold()
+    if "ignored by" in lowered:
+        return True
+
+    # Git localizes its user-facing diagnostics according to the host
+    # locale.  Keep the classification independent of that locale while
+    # requiring both an ignore marker and a .gitignore reference so unrelated
+    # failures containing a translated word for "ignored" are not blocked.
+    if ".gitignore" not in lowered:
+        return False
+    return any(
+        marker in lowered
+        for marker in (
+            "被忽略",
+            "ignoriert",
+            "ignoré",
+            "ignorado",
+            "ignorato",
+            "ignorado",
+        )
+    )
 
 
 def safe_git_add(
