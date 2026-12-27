@@ -1,0 +1,12 @@
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/prd.md","reason":"Check every H1 acceptance criterion and preserve the distinction between observation, verification, acceptance, approval, and memory promotion"}
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/design.md","reason":"Audit protocol versioning, scope authorization, transport boundaries, evidence references, idempotency, failure recovery, and support claims"}
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/implement.md","reason":"Review implementation order, focused validation commands, rollback points, and GitNexus change-analysis requirements"}
+{"file":".local-artifacts/v07-h1/herdr-0.9.5-api.schema.json","reason":"Verify native Herdr mappings against the pinned schema rather than inferring unsupported methods or fields"}
+{"file":".trellis/spec/cli/backend/agent-memory-project.md","reason":"Verify six-field scope, append-only evidence, checkpoint/recovery authority, and no automatic promotion"}
+{"file":".trellis/spec/cli/backend/herdr-mcp.md","reason":"Check the delivered H1 API/error contract, source/template parity, stdout purity, retry safety and L1/L2 versus native experimental claims"}
+{"file":".trellis/spec/cli/backend/commands-channel.md","reason":"Verify lifecycle/message observations remain compatible with existing channel semantics"}
+{"file":".trellis/spec/cli/backend/error-handling.md","reason":"Check fail-closed authorization, conflict, malformed input, disconnect, and interruption behavior"}
+{"file":".trellis/spec/cli/backend/logging-guidelines.md","reason":"Check stdout purity, stderr diagnostics, bounded evidence, and sensitive-output handling"}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Run package quality gates without broadening into unrelated inherited changes"}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Verify isolated L1/L2 fixtures, deterministic retry assertions, and restored environment state"}
+{"file":".trellis/spec/cli/unit-test/mock-strategies.md","reason":"Review fake transport and process fault injection for realistic failure coverage and no live-service dependency"}

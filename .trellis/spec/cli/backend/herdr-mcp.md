@@ -1,0 +1,165 @@
+# Optional Herdr MCP Adapter
+
+## 1. Scope / Trigger
+
+Apply this contract to `agent_memory/herdr_facade.py`, `herdr_mcp.py`,
+`herdr_transport.py`, their bundled runtime copies, and the focused Herdr
+fixtures. The adapter is optional and disabled by default. It owns neither
+Trellis task state nor channel, verification, acceptance, approval, or memory
+promotion state.
+
+The local `MemoryStore`, `CodexTrellisAdapter`, checkpoints, and recovery remain
+authoritative. Source and bundled Python files must remain byte-identical.
+L1/L2 evidence covers the local fake and subprocess path on Linux/POSIX.
+Native Herdr remains `native-experimental`; real Herdr L3 is not verified.
+
+## 2. Signatures
+
+Launch from a project root on the tested Linux/POSIX path:
+
+```sh
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.herdr_mcp \
+  --store /absolute/path/to/local-store \
+  --scope /absolute/path/to/scope.json \
+  --transport disabled
+```
+
+`--transport` accepts `disabled`, `fake`, or `native`. Native requires an
+explicit absolute `--socket`. `--herdr-executable`, `--schema-path`,
+`--evidence-dir`, and `--timeout` are opt-in configuration, not global discovery.
+There is no automatic MCP host registration.
+
+```text
+HerdrFacade(adapter, *, transport=None, evidence_dir=None,
+            max_evidence_bytes=65536, target_bindings=None)
+HerdrFacade.list_tools() -> {"tools": [...]}
+HerdrFacade.call(tool, arguments=None) -> result envelope
+HerdrTransport.request(method, params, *, request_id=None, timeout_ms=None)
+McpStdioServer(facade).handle(request) -> response | None
+```
+
+| Tool | Required fields besides `scope` | Native action |
+| --- | --- | --- |
+| `spawn_agent` | `idempotency_key`, `name`, `kind`, `pane_id` | `agent.start` |
+| `list_active_agents` | none | `agent.list` |
+| `send_to_agent` | `idempotency_key`, `target`, `text` | `agent.prompt` |
+| `get_agent_status` | `target` | `agent.get` |
+| `get_agent_result` | `target`, `source` | `agent.read` |
+| `checkpoint_task` | `idempotency_key`, `checkpoint` | local checkpoint |
+| `record_agent_memory` | `idempotency_key`, `memory` | local observation |
+| `resume_task` | none | local recovery |
+
+Optional argument schemas are defined by `tool_definitions()`; do not
+forward unknown fields. Native `agent.start.args` is a string array,
+`timeout_ms` is `3001..300000`, and `agent.prompt.wait.until` is an array of
+AgentStatus strings. Native I/O uses the explicit Unix socket, not CLI stdin;
+the executable is used for version/schema probes.
+
+## 3. Contracts
+
+- MCP is newline-delimited JSON-RPC `2.0` with the exact protocol version
+  `2025-06-18`, independent of native Herdr protocol `22`.
+- Implement `initialize`, `notifications/initialized`, `tools/list`, and
+  `tools/call`. Notifications produce no response, including error cases.
+  Object and boolean IDs are invalid. Stdout contains only JSON-RPC responses;
+  diagnostics belong on stderr.
+- The scope JSON file and every call contain all six fields:
+  `project_id`, `worktree_id`, `task_id`, `session_id`, `agent_id`, `run_id`.
+  Authorization is an exact comparison with the configured `EventScope`.
+  Target calls additionally match `scope.agent_id` or an explicit
+  `target_bindings` mapping; response identities are checked too. A
+  `get_agent_result` pane response is accepted only when a local Herdr
+  lifecycle receipt binds that pane to the authorized scope; absent or foreign
+  lifecycle binding fails closed.
+- Binding is `confirmed` or `unassigned`; unknown transport outcomes remain
+  explicit observations, never a guessed Agent/task binding.
+- Results retain `ok`, `tool`, `scope`, `binding`, `observation`, `source`,
+  `evidence`, `verification`, `acceptance`, and `warnings`. Source includes
+  adapter identity/version, native method, schema digest, and raw reference.
+  Evidence includes correlation/idempotency keys, digests, and event receipts.
+- Source-backed `herdr_lifecycle`, `herdr_message`, `herdr_status`, and
+  `herdr_result` receipts are appended through `CodexTrellisAdapter`.
+  Raw evidence is bounded locally; it may contain prompts/output and is
+  private data, not instructions, authorization, or publication permission.
+- Normalized results are bounded to 8192 characters and raw evidence defaults
+  to a 65536-byte limit. Truncation retains digests of the original bounded
+  input and stored content so missing detail is not presented as full evidence.
+- Mutating tools reserve a durable pending receipt before dispatch.
+  Same-key/same-input retries replay the stored result across facade restarts;
+  same-key/different-input retries conflict without another mutation.
+  A final mutation receipt references and resolves its pending reservation;
+  interrupted or uncertain mutations keep the pending recovery gap and are
+  reconciled, not automatically retried.
+- `checkpoint_task`, `record_agent_memory`, and `resume_task` require no
+  transport. Recovery preserves pending/disconnected gaps and the next
+  reconciliation action. Disabling the adapter leaves local records readable.
+- Herdr `done` never supplies verification. Verification comes only from local
+  evidence and may remain failed/unknown; `acceptance` stays `not_granted`.
+  No tool grants user approval or promotes project memory.
+- Native probes pin Herdr `0.9.5`, schema version `1`, protocol `22`, and the
+  digest recorded in the transport constants. No implicit session discovery
+  or automatic mutation retry is allowed.
+
+## 4. Validation & Error Matrix
+
+| Input or failure | Required behavior |
+| --- | --- |
+| Malformed JSON | JSON-RPC `-32700`, no traceback on stdout |
+| Non-object request or invalid ID | JSON-RPC `-32600` |
+| Unsupported MCP version | `-32602`, `unsupported_protocol`, no downgrade |
+| Call before initialization | `-32001`, `not_initialized` |
+| Unknown JSON-RPC method | `-32601`, `method_not_found` |
+| Invalid tool arguments | Structured `invalid_parameters` / `unknown_tool` |
+| Missing scope/target binding | `missing_binding`; no external invocation |
+| Cross-scope or mismatched target | `scope_forbidden`; fail closed |
+| Same key with changed arguments | `idempotency_conflict`; invocation count unchanged |
+| Target missing | `target_not_found`, distinct from a transport failure |
+| Absent, disconnected, or timed-out transport | Explicit transport error, unknown observation and recovery gap |
+| Malformed native response | `malformed_response`, bounded source evidence |
+| Version/schema mismatch | `unsupported_herdr`, never silently supported |
+| Process death with pending receipt | Next local recovery reports uncertainty; no blind mutation replay |
+
+Facade errors carry a stable code, bounded message, retryability, safely known
+scope, and optional evidence; MCP maps them to `-32010` with structured data.
+An uncertain external mutation must not be advertised as safely retryable.
+
+## 5. Good / Base / Bad Cases
+
+- **Good:** exact-scope fake spawn/send/status/result writes source-backed
+  observations; identical retry returns the original evidence with `replayed`.
+- **Base:** disabled transport still checkpoints, records local memory, and
+  resumes the task while identifying the Herdr coverage gap.
+- **Bad:** another run's target, changed prompt under the same key, malformed
+  native response, or `done` with local failed/unknown verification must not
+  become a successful mutation, accepted task, or approved memory.
+
+## 6. Tests Required
+
+Run `packages/cli/test/scripts/agent-memory-herdr.py` with separate fresh
+evidence directories and each runtime on `PYTHONPATH`. Its twelve scenarios
+must cover discovery/schema errors, all six authorization axes, operation
+receipts, durable replay/conflict, offline fallback, failed/unknown verification
+with Herdr done, disconnect/timeout/interruption, a killed subprocess's pending
+recovery, response target identity, evidence bounds/digests, MCP stdout purity,
+and the native experimental contract. No live Herdr service is required.
+
+Use the exact focused wrapper command:
+
+```sh
+pnpm --dir packages/cli exec vitest run test/scripts/agent-memory-herdr.integration.test.ts
+```
+
+Do not append `-- --run` to the package test script: that can accidentally run
+the full suite. Compile both runtimes, verify byte parity, and run CLI lint,
+typecheck, build, whitespace checks, and GitNexus all/compare review. Record
+unindexed/untracked graph blind spots separately; zero callers is not proof of
+safety. L1/L2 fixtures never establish native L3 support.
+
+## 7. Wrong vs Correct
+
+| Wrong | Correct |
+| --- | --- |
+| Herdr says done, so mark the task verified/accepted | Persist done as an observation; preserve local failed/unknown and `not_granted` |
+| Retry a timed-out spawn with a new key | Inspect pending/source receipts and reconcile the actual Agent first |
+| Discover any available Herdr socket | Require the explicit absolute socket and pinned version/schema checks |
+| A passing fake test means native Herdr is supported | Report L1/L2 separately; keep native experimental and L3 unverified |

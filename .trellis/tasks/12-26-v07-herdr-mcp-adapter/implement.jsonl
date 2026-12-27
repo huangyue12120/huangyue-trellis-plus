@@ -1,0 +1,12 @@
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/prd.md","reason":"Read the final H1 scope, stable tool contract, acceptance criteria, and explicit no-Herdr fallback boundary before implementation"}
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/design.md","reason":"Follow the transport-neutral facade, scope authorization, evidence, idempotency, failure, and verification-separation design"}
+{"file":".trellis/tasks/12-26-v07-herdr-mcp-adapter/implement.md","reason":"Follow the ordered implementation, validation, GitNexus, and rollback gates"}
+{"file":".local-artifacts/v07-h1/herdr-0.9.5-api.schema.json","reason":"Use the pinned Herdr 0.9.5 native request contracts and schema metadata without assuming broader host support"}
+{"file":".trellis/spec/cli/backend/agent-memory-project.md","reason":"Preserve scoped memory authority, source references, recovery semantics, and local-only fallback"}
+{"file":".trellis/spec/cli/backend/herdr-mcp.md","reason":"Preserve the delivered H1 tool signatures, exact MCP protocol, durable retries, scope authorization, native socket boundary and support matrix"}
+{"file":".trellis/spec/cli/backend/commands-channel.md","reason":"Reuse existing channel lifecycle/message semantics and avoid a competing task or channel state machine"}
+{"file":".trellis/spec/cli/backend/error-handling.md","reason":"Apply fail-closed error boundaries, original-error preservation, and explicit unknown recovery gaps"}
+{"file":".trellis/spec/cli/backend/logging-guidelines.md","reason":"Keep MCP stdout protocol-pure and route diagnostics to stderr without leaking sensitive or unbounded output"}
+{"file":".trellis/spec/cli/backend/quality-guidelines.md","reason":"Apply focused regression, type, lint, build, and template parity checks"}
+{"file":".trellis/spec/cli/unit-test/conventions.md","reason":"Use isolated fixtures, deterministic fakes, environment restoration, and behavior-based tests"}
+{"file":".trellis/spec/cli/unit-test/mock-strategies.md","reason":"Design fake transport and process fault injection without relying on live Herdr in L1/L2"}
