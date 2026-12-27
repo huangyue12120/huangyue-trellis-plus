@@ -107,3 +107,10 @@ Found a new "didn't think of that" moment? Add it to the relevant guide.
 ---
 
 **Core Principle**: 30 minutes of thinking saves 3 hours of debugging.
+
+## Local memory and migration contracts
+
+- [Memory contracts](../backend/memory-contracts.md)
+- [Hook runtime](../backend/hook-runtime.md)
+- [Preserved original thinking guides](../legacy-guides/index.md)
+- [Workspace migration](../../tasks/archive/2026-12/12-12-unify-workspace-migration/prd.md)

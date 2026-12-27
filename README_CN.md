@@ -1,5 +1,17 @@
 # huangyue trellis plus
 
+## 本地项目接续入口
+
+当前目录是 Trellis Plus 的唯一开发工作区，产品代码与 Git 历史采用公开
+`huangyue-trellis-plus` fork。原项目目录与记忆身份保持不变。
+
+后续任务先读取[最终产品目标](.trellis/tasks/12-11-final-vision-redesign/prd.md)、
+[体系设计](.trellis/tasks/12-11-final-vision-redesign/design.md)、
+[路线图](roadmap.md)和[迁移任务](.trellis/tasks/archive/2026-12/12-12-unify-workspace-migration/prd.md)。
+其中的未完成目标和历史证据继续有效，迁移完成不代表产品或发行验收完成。
+旧私有历史、原型文件及恢复材料保存在本地排除目录
+`.workspace-migration/2026-12-12/`；记忆、研究与日志在公开前仍须单独审查。
+
 基于 Trellis 的完整工程发行版，在 `trellis init` 阶段准备工程流程和项目记忆，
 保留 `trellis`、`tl` 命令。上游为 Trellis `0.6.17`，
 固定提交 `f089cb3286071199e84118dee86b6d76aab032f1`。
@@ -14,8 +26,9 @@
 
 当前源码已接入 Codex 初始化模板、本地事件账本、显式任务归属、检查点与有限长度
 恢复上下文。生成 Hook 配置仍不等于真实宿主已启用、审批或成功送达事件。
-Matt skills 的自动流程集成、任务语义整理、项目长期记忆晋升和
-Herdr MCP/plugin adapter 尚待实现与验收。
+Matt skills 的自动流程集成、任务语义整理和项目长期记忆晋升沿各自里程碑验收。
+v0.7 源码已加入可选 Herdr MCP adapter，本地 L1/L2 契约与子进程夹具通过；
+native transport 仍为实验，真实 Herdr L3 未验证，不代表新增 npm 发行。
 
 ## 安装与初始化
 
@@ -86,6 +99,34 @@ trellis workflow --marketplace gh:your-org/your-templates --template your-workfl
 保留的固定 `docs-site` 子模块属于上游文档，其示例可能描述上游默认行为；
 本发行包的行为以本 README 和 CLI 帮助为准。
 
+## 可选 Herdr MCP adapter
+
+H1 提供八个可发现工具：`spawn_agent`、`list_active_agents`、
+`send_to_agent`、`get_agent_status`、`get_agent_result`、`checkpoint_task`、
+`record_agent_memory` 和 `resume_task`，不会自动注册到宿主。
+已测的 Linux/POSIX 本地路径可由 MCP 客户端在项目根目录启动：
+
+```sh
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.herdr_mcp \
+  --store /absolute/path/to/local-store \
+  --scope /absolute/path/to/scope.json \
+  --transport disabled
+```
+
+scope JSON 文件必须包含 `project_id`、`worktree_id`、`task_id`、
+`session_id`、`agent_id`、`run_id`；每次工具调用重复该精确授权作用域。
+修改操作另需 `idempotency_key`，冲突重投拒绝，中断后的不确定修改须先核对再重试。
+存储与证据保留在项目本地，不应直接公开。
+
+服务使用 MCP `2025-06-18`，stdin/stdout 为逐行 JSON-RPC，诊断仅写 stderr。
+默认 `disabled` 不连接 Herdr，仍可本地 checkpoint、记录记忆与恢复。
+`fake` 仅为确定性的 L1/L2 测试，并不真正唤起 Agent。
+`native` 必须显式指定绝对 `--socket`，校验固定 Herdr `0.9.5` 的版本与 schema，
+且只标记 `native-experimental`；真实 Herdr L3、跨平台及生产任务均未验证。
+
+Herdr `done` 仅为观察，不授予验证通过、任务验收、用户批准或记忆晋升。
+本地账本、checkpoint 和 recovery 仍为权威，停用 adapter 不会删除这些数据。
+
 ## 完整产品目标
 
 自然语言构想 → 澄清真实需求 → 规格 → 版本与任务拆分 → 已授权实施 →
@@ -105,7 +146,8 @@ trellis workflow --marketplace gh:your-org/your-templates --template your-workfl
 
 无 Herdr 时，Codex/Trellis、本地账本和显式恢复支撑核心流程。
 有 Herdr 时，主 Agent 通过稳定工具接口编排其他 Agent，无需反复读原始文档。
-Herdr 的 `done` 不能证明业务测试通过。上述规划不代表相应技能或 adapter 已打包。
+Herdr 的 `done` 不能证明业务测试通过。H1 的源码与模板本地证据不代表真实宿主、
+正式发行或其他候选技能已经通过验收。
 
 ## 升级、卸载与源码交付
 
