@@ -1,0 +1,10 @@
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/prd.md","reason":"Preserve R1-R6, the explicit 2026-12-28 A-D implementation approval, AC1-AC9 and the no-commit/push/release boundary."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/design.md","reason":"Reuse existing intent, verification and correction kernels; follow staged integration without a parallel ledger or new host automation."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/implement.md","reason":"Apply approval gates, reviewed local merges, focused validation and per-batch rollback before implementation."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/skill-mapping.md","reason":"Map the seven external methods into existing skills with triggers, artifacts, optional loading and explicit stop conditions."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/rule-audit.md","reason":"Address RG01-RG10 while preserving necessary safety reminders, user ownership and legitimate platform rendering differences."}
+{"file":".trellis/spec/cli/backend/index.md","reason":"Load the actual package-scoped backend guidance rather than historical or guessed spec paths."}
+{"file":".trellis/spec/cli/backend/agent-memory-project.md","reason":"Keep the existing scope, provenance, intent, correction and verification contracts instead of inventing payloads or authority."}
+{"file":".trellis/spec/cli/backend/workflow-state-contract.md","reason":"Preserve task state, approval, descendant and lifecycle gates during skill and workflow changes."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Respect ownership, containment, backup and reviewed writes; never propagate private rules into public templates automatically."}
+{"file": ".trellis/spec/cli/backend/workflow-skill-contracts.md", "reason": "Preserve reviewed skill authority, opt-in existing memory bridges, truthful evidence and ownership-safe local synchronization."}

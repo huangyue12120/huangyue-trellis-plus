@@ -29,11 +29,13 @@ import {
 } from "../src/templates/claude/index.js";
 import { getAllHooks as getCodexHooks } from "../src/templates/codex/index.js";
 import { getAllHooks as getCopilotHooks } from "../src/templates/copilot/index.js";
+import { getAllAgents as getReasonixAgents } from "../src/templates/reasonix/index.js";
 import {
   getSharedHookScripts,
   SHARED_HOOKS_BY_PLATFORM,
 } from "../src/templates/shared-hooks/index.js";
 import {
+  getBundledSkillTemplates,
   getCommandTemplates,
   getSkillTemplates,
 } from "../src/templates/common/index.js";
@@ -12481,5 +12483,580 @@ describe("regression: a linked worktree inherits developer identity", () => {
     expect(created.status).toBe(1);
     expect(created.stderr).toContain("No developer set");
     expect(created.stderr).not.toContain("Traceback");
+  });
+});
+
+describe("regression: M2 workflow authority and completion boundaries", () => {
+  const sourceRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../src/templates",
+  );
+  const contracts = [
+    {
+      name: "break-loop",
+      relativePath: "common/skills/break-loop.md",
+      required: [
+        {
+          id: "source-linked-candidate",
+          pattern: /Capture a source-linked candidate before changing rules/,
+        },
+        {
+          id: "implementation-permission",
+          pattern:
+            /Implement only the reviewed change covered by explicit implementation\s+permission/,
+        },
+        {
+          id: "private-distribution-review",
+          pattern: /Never automatically copy project-private specs/,
+        },
+        {
+          id: "separate-promotion",
+          pattern: /promotion is a separate reviewed decision/,
+        },
+      ],
+      forbidden: [
+        { id: "automatic-edit", pattern: /you MUST immediately/ },
+        {
+          id: "automatic-sync",
+          pattern: /sync to `src\/templates\/markdown\/spec\/`/,
+        },
+        { id: "automatic-commit", pattern: /Commit the spec updates/ },
+      ],
+    },
+    {
+      name: "update-spec",
+      relativePath: "common/skills/update-spec.md",
+      required: [
+        {
+          id: "independent-decisions",
+          pattern:
+            /Candidate review, permission to implement the edit, verification, and\s+long-term promotion are separate decisions/,
+        },
+        {
+          id: "implementation-permission",
+          pattern: /covered by explicit implementation permission/,
+        },
+        {
+          id: "private-distribution-review",
+          pattern: /must not be copied to\s+public templates automatically/,
+        },
+      ],
+      forbidden: [
+        {
+          id: "automatic-sync",
+          pattern: /automatically sync private specs to public templates/,
+        },
+      ],
+    },
+    {
+      name: "finish-work",
+      relativePath: "common/commands/finish-work.md",
+      required: [
+        {
+          id: "delivery-classification",
+          pattern:
+            /\*\*Complete\*\*[\s\S]*\*\*Partial\*\*[\s\S]*\*\*Paused\*\*[\s\S]*\*\*Blocked\*\*[\s\S]*\*\*Planning handoff\*\*/,
+        },
+        {
+          id: "incomplete-checkpoint",
+          pattern: /Keep a checkpoint, not a normal archive/,
+        },
+        {
+          id: "descendant-preflight",
+          pattern: /archive preflight checks active and archived descendants/,
+        },
+        {
+          id: "explicit-partial-exception",
+          pattern:
+            /--exception-reason[\s\S]*--incomplete-scope[\s\S]*--confirm-incomplete/,
+        },
+        {
+          id: "actual-auto-commit",
+          pattern:
+            /session_auto_commit: false[\s\S]*do not\s+stage or commit it to compensate/,
+        },
+        {
+          id: "no-commit-option",
+          pattern:
+            /Use `--no-commit` when journal recording is authorized but committing is not/,
+        },
+        {
+          id: "dirty-delivery-authorization",
+          pattern:
+            /For a completed delivery, return to workflow Phase 3\.4 for separate commit authorization before archiving/,
+        },
+        {
+          id: "ownership-not-commit-permission",
+          pattern: /route by ownership, not as commit permission/,
+        },
+      ],
+      forbidden: [
+        {
+          id: "automatic-current-archive",
+          pattern: /current active task is always archived/,
+        },
+        {
+          id: "mandatory-current-archive",
+          pattern: /At minimum: the current active task/,
+        },
+        {
+          id: "guaranteed-journal-commit",
+          pattern: /This produces a `chore: record journal` commit/,
+        },
+        {
+          id: "unconditional-dirty-commit",
+          pattern: /Return to workflow Phase 3\.4 to commit them before/,
+        },
+      ],
+    },
+    {
+      name: "workflow",
+      relativePath: "trellis/workflow.md",
+      required: [
+        {
+          id: "incomplete-checkpoint",
+          pattern:
+            /Keep partial, paused, blocked, and planning-only work as a\s+checkpoint/,
+        },
+        {
+          id: "separate-bookkeeping",
+          pattern:
+            /Session recording, task archiving, and committing are separate operations/,
+        },
+        {
+          id: "actual-auto-commit",
+          pattern: /session_auto_commit: false[\s\S]*--no-commit/,
+        },
+        {
+          id: "implementation-permission",
+          pattern:
+            /Apply only edits within explicit\s+implementation permission/,
+        },
+        {
+          id: "separate-commit-permission",
+          pattern: /waits for\s+separate commit authorization/,
+        },
+      ],
+      forbidden: [
+        {
+          id: "unconditional-bookkeeping",
+          pattern: /bookkeeping \(archive \+ journal\) commits land after/,
+        },
+      ],
+    },
+  ];
+  type Contract = (typeof contracts)[number];
+
+  function violations(content: string, contract: Contract): string[] {
+    return [
+      ...contract.required
+        .filter((rule) => !rule.pattern.test(content))
+        .map((rule) => `missing:${rule.id}`),
+      ...contract.forbidden
+        .filter((rule) => rule.pattern.test(content))
+        .map((rule) => `forbidden:${rule.id}`),
+    ];
+  }
+
+  for (const contract of contracts) {
+    const source = fs.readFileSync(
+      path.join(sourceRoot, contract.relativePath),
+      "utf-8",
+    );
+
+    it(`[M2-A] ${contract.name} preserves independent authority and completion gates`, () => {
+      expect(violations(source, contract)).toEqual([]);
+    });
+
+    for (const rule of contract.required) {
+      it(`[M2-A control] missing ${contract.name}/${rule.id} fails its actual source checker`, () => {
+        const mutated = source.replace(rule.pattern, "[removed contract]");
+        expect(mutated).not.toBe(source);
+        expect(violations(mutated, contract)).toContain(`missing:${rule.id}`);
+      });
+    }
+  }
+
+  it("[M2-A control] reintroduced automatic archive is rejected independently of missing rules", () => {
+    const contract = contracts.find((entry) => entry.name === "finish-work");
+    if (!contract) throw new Error("Missing finish-work contract");
+    const source = fs.readFileSync(
+      path.join(sourceRoot, contract.relativePath),
+      "utf-8",
+    );
+    const mutated = `${source}\nThe current active task is always archived.\n`;
+    expect(violations(mutated, contract)).toEqual([
+      "forbidden:automatic-current-archive",
+    ]);
+  });
+
+  for (const platform of PLATFORM_IDS) {
+    it(`[M2-A rendered] ${platform} retains the entry-point safety boundaries`, () => {
+      const templates = collectPlatformTemplates(platform);
+      if (!templates) throw new Error(`Missing ${platform} templates`);
+      for (const contract of contracts.filter(
+        (entry) => entry.name !== "workflow",
+      )) {
+        const endings = [
+          `/trellis-${contract.name}/SKILL.md`,
+          `/${contract.name}.md`,
+          `/trellis-${contract.name}.md`,
+          `/${contract.name}.toml`,
+          `/${contract.name}.prompt.md`,
+          `/trellis-${contract.name}.json`,
+        ];
+        const rendered = [...templates].filter(([relativePath]) =>
+          endings.some((ending) => relativePath.endsWith(ending)),
+        );
+        expect(
+          rendered.length,
+          `${platform}/${contract.name} is installed`,
+        ).toBeGreaterThan(0);
+        for (const [relativePath, content] of rendered) {
+          const body = relativePath.endsWith(".json")
+            ? (JSON.parse(content) as { command: string }).command
+            : content;
+          expect(
+            violations(body, contract),
+            `${platform}/${relativePath}`,
+          ).toEqual([]);
+        }
+      }
+    });
+  }
+});
+
+describe("regression: M2 bounded context and optional methods", () => {
+  const sourceRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../src/templates",
+  );
+  const contracts = [
+    {
+      name: "start",
+      relativePath: "common/commands/start.md",
+      patterns: [
+        /memory assistance is enabled, a store is already configured, and the current\s+six-field binding is verified/,
+        /Missing configuration,\s+disabled assistance, a failed read, or a mismatched binding means explicit\s+fallback/,
+        /Do not create a\s+store, search other scopes, or infer confirmation/,
+      ],
+    },
+    {
+      name: "continue",
+      relativePath: "common/commands/continue.md",
+      patterns: [
+        /--store <configured-store>[\s\S]*?--scope <verified-current-scope\.json>[\s\S]*?intent-render --worktree-root \. --max-chars 4000/,
+        /original user wording, Agent interpretation, exact confirmed target,\s+withdrawal or replacement/,
+        /Do not reuse approval for a different revision or scope/,
+        /Missing configuration, disabled assistance, a failed read, or a mismatched\s+binding means visible fallback/,
+        /Do not initialize a store, broaden the scope, or invent confirmation/,
+      ],
+    },
+    {
+      name: "brainstorm",
+      relativePath: "common/skills/brainstorm.md",
+      patterns: [
+        /original user wording and source separate from the Agent's\s+interpretation/,
+        /Confirmation for an earlier revision or different\s+scope is not approval for this plan/,
+        /do not create a store or manufacture confirmation/,
+        /not a\s+second clarification entry or a compulsory questionnaire/,
+        /Ask only one question per message/,
+      ],
+    },
+    {
+      name: "before-dev",
+      relativePath: "common/skills/before-dev.md",
+      patterns: [
+        /Legacy single-package projects may keep\s+`\.trellis\/spec\/<layer>\/index\.md`/,
+        /acceptance criterion, map the user path to an existing\s+harness check, observable artifact, and relevant cleanup\/final rerun/,
+        /Generated checks remain drafts until executed; exit zero alone is not\s+behavioral evidence/,
+        /stale inputs, interrupted runs, absent artifacts, and a missing\s+post-cleanup rerun visible/,
+      ],
+    },
+    {
+      name: "check",
+      relativePath: "common/skills/check.md",
+      patterns: [
+        /legacy single-package projects\s+may use `\.trellis\/spec\/<layer>\/index\.md` directly/,
+        /acceptance criterion, record the user path, actual check,\s+observable artifact, and relevant cleanup\/final rerun/,
+        /negative control that fails the relevant checker; reject constant-success/,
+        /Missing coverage, stale inputs\/artifacts, failed controls, interrupted runs,\s+absent artifacts/,
+        /confirm UNKNOWN results\s+rather than calling them safe/,
+        /No particular graph tool is required here/,
+      ],
+    },
+    {
+      name: "grill",
+      relativePath: "common/bundled-skills/trellis-grill-with-docs/SKILL.md",
+      patterns: [
+        /Read the focused references only when their situation applies/,
+        /Reframe, sharpen, concise style, and costly verification can be\s+declined independently or together/,
+        /core workflow boundaries above remain/,
+        /not new configuration switches/,
+      ],
+    },
+    {
+      name: "memory-boundary",
+      relativePath:
+        "common/bundled-skills/trellis-grill-with-docs/references/memory-boundary.md",
+      patterns: [
+        /already configured store and a verified current six-field binding/,
+        /assistance is disabled, configuration is absent, a read fails, or binding\s+does not match/,
+        /Do not create a store, search another scope, or invent a source/,
+        /Global `--store` and `--scope`\s+precede the subcommand/,
+        /Several summaries or new caller-chosen IDs for one original are not new\s+recurrences/,
+        /Candidate review, permission to implement, verification, and project promotion\s+remain independent/,
+      ],
+    },
+    {
+      name: "questioning",
+      relativePath:
+        "common/bundled-skills/trellis-grill-with-docs/references/questioning.md",
+      patterns: [
+        /not new skills,\s+mandatory rounds, or a fixed questionnaire/,
+        /change to scope, compatibility, or accepted risk\s+requires a fresh user decision/,
+        /more\s+precise recommendation is not user approval/,
+        /Resolve technical unknowns through repository evidence or an authorized\s+experiment/,
+        /product preference, ask the single highest-value\s+question and stop/,
+      ],
+    },
+    {
+      name: "planning-output",
+      relativePath:
+        "common/bundled-skills/trellis-grill-with-docs/references/planning-output.md",
+      patterns: [
+        /original request,\s+proposed interpretation, source, exact user decision/,
+        /material changes to an approved plan return to final review/,
+        /Mark generated\s+checks as drafts until executed/,
+        /missing coverage, stale inputs,\s+interruption, absent artifacts, and failed controls visible/,
+        /not invent a\s+new verification ledger/,
+      ],
+    },
+    {
+      name: "routing-evidence",
+      relativePath:
+        "common/bundled-skills/trellis-grill-with-docs/references/routing-evidence.md",
+      patterns: [
+        /\| Reframe \|[^|\n]+\| Keep the user's framing/,
+        /\| Sharpen \|[^|\n]+\| Use the user's existing acceptance wording/,
+        /\| Concise style \|[^|\n]+\| Use the requested level of detail/,
+        /\| Costly verification or ablation \|[^|\n]+\| Keep minimum relevant verification/,
+        /decline each method independently or all optional methods\s+together/,
+        /Essential clarification, explicit\s+implementation approval, privacy boundaries, and minimum relevant verification\s+remain even when all optional methods are off/,
+        /Concise style must preserve material risks, unknowns, evidence state, required\s+decisions, and approval limits/,
+        /not that a host or assistant obeyed a preference/,
+      ],
+    },
+  ];
+  function missingRules(content: string, patterns: RegExp[]): string[] {
+    return patterns
+      .filter((pattern) => !pattern.test(content))
+      .map((pattern) => pattern.source);
+  }
+  function brokenLinks(files: Map<string, string>): string[] {
+    const missing: string[] = [];
+    for (const [relativePath, content] of files) {
+      for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+        const target = match[1].split("#")[0];
+        if (!target || /^[a-z]+:/i.test(target)) continue;
+        const resolved = path.posix.normalize(
+          path.posix.join(path.posix.dirname(relativePath), target),
+        );
+        if (!files.has(resolved)) missing.push(`${relativePath} -> ${target}`);
+      }
+    }
+    return missing;
+  }
+  for (const contract of contracts) {
+    const source = fs.readFileSync(
+      path.join(sourceRoot, contract.relativePath),
+      "utf-8",
+    );
+    it(`[M2-BC source] ${contract.name} keeps its scoped contract`, () => {
+      expect(missingRules(source, contract.patterns)).toEqual([]);
+    });
+    for (const [ruleIndex, pattern] of contract.patterns.entries()) {
+      it(`[M2-BC control] ${contract.name} rule ${ruleIndex + 1} cannot disappear unnoticed`, () => {
+        const mutated = source.replace(pattern, "[removed contract]");
+        expect(mutated).not.toBe(source);
+        expect(missingRules(mutated, contract.patterns)).toContain(
+          pattern.source,
+        );
+      });
+    }
+  }
+  const bundled = getBundledSkillTemplates().find(
+    (skill) => skill.name === "trellis-grill-with-docs",
+  );
+  if (!bundled) throw new Error("Missing trellis-grill-with-docs bundle");
+  const sourceFiles = new Map(
+    bundled.files.map((file) => [
+      `${bundled.name}/${file.relativePath}`,
+      file.content,
+    ]),
+  );
+  it("[M2-BC source] focused references resolve without loading every method", () => {
+    expect(brokenLinks(sourceFiles)).toEqual([]);
+  });
+  it("[M2-BC control] a broken optional-method link fails the actual link checker", () => {
+    const mutated = new Map(sourceFiles);
+    const entry = `${bundled.name}/SKILL.md`;
+    const content = mutated.get(entry);
+    if (content === undefined) throw new Error(`Missing ${entry}`);
+    mutated.set(
+      entry,
+      content.replace(
+        "(references/questioning.md)",
+        "(references/missing-questioning.md)",
+      ),
+    );
+    expect(brokenLinks(mutated)).toContain(
+      `${entry} -> references/missing-questioning.md`,
+    );
+  });
+  for (const platform of PLATFORM_IDS) {
+    it(`[M2-BC rendered] ${platform} retains bounded context, standalone gates and optional choices`, () => {
+      const templates = collectPlatformTemplates(platform);
+      if (!templates) throw new Error(`Missing ${platform} templates`);
+      for (const contract of contracts) {
+        if (platform === "reasonix" && contract.name === "check") {
+          const checkAgent = getReasonixAgents().find(
+            (agent) => agent.name === "trellis-check",
+          );
+          if (!checkAgent) throw new Error("Missing Reasonix check agent");
+          expect(templates.get(".reasonix/skills/trellis-check/SKILL.md")).toBe(
+            checkAgent.content,
+          );
+          continue;
+        }
+        const bundledPath = contract.relativePath.split("bundled-skills/")[1];
+        const endings = bundledPath
+          ? [`/${bundledPath}`]
+          : [
+              `/trellis-${contract.name}/SKILL.md`,
+              `/${contract.name}.md`,
+              `/trellis-${contract.name}.md`,
+              `/${contract.name}.toml`,
+              `/${contract.name}.prompt.md`,
+              `/trellis-${contract.name}.json`,
+            ];
+        const { agentCapable, hasHooks } = AI_TOOLS[platform].templateContext;
+        const rendered = [...templates].filter(
+          ([relativePath]) =>
+            !/\/(?:agents|droids)\//.test(relativePath) &&
+            relativePath !== ".kimi-code/skills/trellis-check/SKILL.md" &&
+            endings.some((ending) => relativePath.endsWith(ending)),
+        );
+        if (
+          contract.name === "start" &&
+          agentCapable &&
+          hasHooks &&
+          platform !== "pi"
+        ) {
+          expect(rendered).toEqual([]);
+          continue;
+        }
+        expect(rendered.length, `${platform}/${contract.name}`).toBeGreaterThan(
+          0,
+        );
+        for (const [relativePath, content] of rendered) {
+          const body = relativePath.endsWith(".json")
+            ? (JSON.parse(content) as { command: string }).command
+            : content;
+          expect(
+            missingRules(body, contract.patterns),
+            `${platform}/${relativePath}`,
+          ).toEqual([]);
+        }
+      }
+      const renderedBundle = new Map(
+        [...templates].filter(([relativePath]) =>
+          relativePath.includes("/trellis-grill-with-docs/"),
+        ),
+      );
+      expect(renderedBundle.size).toBe(bundled.files.length);
+      expect(brokenLinks(renderedBundle)).toEqual([]);
+    });
+  }
+  it("[M2-BC rendered] new neutral command references have exactly one code delimiter", () => {
+    const templates = collectPlatformTemplates("codex");
+    if (!templates) throw new Error("Missing codex templates");
+    for (const [name, expected] of [
+      ["start", "view described in\n`continue` (Trellis command),"],
+      ["brainstorm", "contract in `continue` (Trellis command)."],
+      [
+        "break-loop",
+        "target and ownership through `update-spec` (Trellis command).",
+      ],
+      [
+        "check",
+        "source-linked candidate through `update-spec` (Trellis command);",
+      ],
+    ]) {
+      const content = templates.get(`.agents/skills/trellis-${name}/SKILL.md`);
+      if (content === undefined) throw new Error(`Missing ${name} skill`);
+      expect(content).toContain(expected);
+      expect(content).not.toContain(`\`${expected}`);
+    }
+  });
+  const guideContracts = [
+    {
+      name: "index",
+      content: markdownExports.guidesIndexContent,
+      patterns: [
+        /UNKNOWN result needs confirmation, not a low-risk label/,
+        /does not require installing a particular tool/,
+        /user-owned content are not automatic drift/,
+      ],
+    },
+    {
+      name: "code-reuse-thinking-guide",
+      content: markdownExports.guidesCodeReuseThinkingGuideContent,
+      patterns: [
+        /confirm UNKNOWN results\s+instead of treating an empty caller set as safe/,
+        /No particular graph tool is\s+required by this guide/,
+        /Do not run a broad copy\/delete over unrelated files, private data, or later\s+user edits/,
+      ],
+    },
+    {
+      name: "cross-layer-thinking-guide",
+      content: markdownExports.guidesCrossLayerThinkingGuideContent,
+      patterns: [
+        /do not edit every generated platform copy/,
+        /existing platform template maps/,
+        /preserve user-owned blocks and\s+conflicts/,
+        /Use `trellis-check` for the applicable cross-layer review/,
+      ],
+    },
+  ];
+  for (const guide of guideContracts) {
+    it(`[M2-C guides] ${guide.name} ships the owned navigation and merge contract`, () => {
+      const source = fs.readFileSync(
+        path.join(sourceRoot, `markdown/spec/guides/${guide.name}.md.txt`),
+        "utf-8",
+      );
+      expect(guide.content).toBe(source);
+      expect(missingRules(guide.content, guide.patterns)).toEqual([]);
+    });
+    for (const [ruleIndex, pattern] of guide.patterns.entries()) {
+      it(`[M2-C control] ${guide.name} navigation rule ${ruleIndex + 1} cannot disappear unnoticed`, () => {
+        const mutated = guide.content.replace(pattern, "[removed contract]");
+        expect(mutated).not.toBe(guide.content);
+        expect(missingRules(mutated, guide.patterns)).toContain(pattern.source);
+      });
+    }
+  }
+  it("[M2-C guides] cross-layer ownership has no conflicting duplicate checklists", () => {
+    const guide = markdownExports.guidesCrossLayerThinkingGuideContent;
+    for (const heading of [
+      "Cross-Platform Template Consistency",
+      "Generated Runtime Template Upgrade Consistency",
+      "Mode-Detection Probe Checklist",
+    ]) {
+      expect(guide.split(`## ${heading}\n`)).toHaveLength(2);
+    }
+    expect(guide).not.toContain("Update all platform copies");
+    expect(guide).not.toContain("/trellis:check-cross-layer");
+    expect(guide).not.toContain("find src/templates/*/commands/trellis/");
   });
 });

@@ -33,6 +33,51 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=in_progress` + check passed → **3.3** (spec update) → **3.4** (commit)
 - `status=completed` (rare; usually archived immediately) → archive flow
 
+Before recovering from another session, bind the exact task to this session
+without changing its workflow status:
+
+```bash
+python3 ./.trellis/scripts/task.py start <task-dir> --bind-only
+```
+
+If recovery needs events from an earlier session, pass an explicitly selected
+six-field source scope to the memory CLI. The source scope is a selection
+contract, not a guess based on recency or the current working directory:
+
+```bash
+PYTHONPATH=.trellis/scripts python3 -m agent_memory \
+  --store <destination-store> \
+  --scope <destination-scope.json> \
+  recover --source-scope <selected-source-scope.json> --max-chars 4000
+```
+
+If the source cannot be identified exactly, stop at the candidate/gap report
+and ask for a source selection. Do not silently merge an unassigned or
+conflicting session into the selected task.
+
+### Bounded Intent Review
+
+Use an intent view only when assistance is enabled, a store is already
+configured, and the current six-field binding is verified. The existing CLI
+accepts global `--store` and `--scope` before the subcommand:
+
+```bash
+PYTHONPATH=.trellis/scripts python3 -m agent_memory \
+  --store <configured-store> \
+  --scope <verified-current-scope.json> \
+  intent-render --worktree-root . --max-chars 4000
+```
+
+Compare original user wording, Agent interpretation, exact confirmed target,
+withdrawal or replacement, and stale evidence or unresolved gaps with the
+current task documents. A budgeted summary is evidence, not a fresh approval.
+Do not reuse approval for a different revision or scope.
+
+Missing configuration, disabled assistance, a failed read, or a mismatched
+binding means visible fallback to the current user request and task documents.
+Do not initialize a store, broaden the scope, or invent confirmation. An
+omitted source or truncated view remains a gap when the exact source matters.
+
 Phase rules (full detail in `.trellis/workflow.md`):
 
 1. Run steps **in order** within a phase — `[required]` steps must not be skipped

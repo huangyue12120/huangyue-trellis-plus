@@ -19,12 +19,18 @@ When you copy-paste or rewrite existing logic:
 
 ### Step 1: Search First
 
+Follow the project's configured navigation policy before changing a symbol or
+shared value. Use graph-first analysis where required; confirm UNKNOWN results
+instead of treating an empty caller set as safe. Literal search remains useful
+for exact strings and unresolved references. No particular graph tool is
+required by this guide.
+
 ```bash
-# Search for similar function names
-grep -r "functionName" .
+# Confirm an exact function name in the relevant source scope
+rg -n "functionName" <source-directory>
 
 # Search for similar logic
-grep -r "keyword" .
+rg -n "keyword" <source-directory>
 ```
 
 ### Step 2: Ask These Questions
@@ -102,7 +108,7 @@ shared type guard / normalizer / projection before adding a third reader.
 When you've made similar changes to multiple files:
 
 1. **Review**: Did you catch all instances?
-2. **Search**: Run grep to find any missed
+2. **Search**: Follow the project navigation policy to find missed consumers; use literal search for exact occurrences
 3. **Consider**: Should this be abstracted?
 
 ### Reducers Should Use Exhaustive Structure
@@ -214,10 +220,10 @@ grep -l "newFileName" src/templates/trellis/index.ts  # Should match
 
 ### Template Sync Convention
 
-`.trellis/scripts/` (dogfooded) and `packages/cli/src/templates/trellis/scripts/` (template) must stay identical. After editing `.trellis/scripts/`, always sync:
-
-```bash
-rsync -av --delete --exclude='__pycache__' .trellis/scripts/ packages/cli/src/templates/trellis/scripts/
-```
-
-**Gotcha**: Running rsync with wrong source/destination paths can create nested garbage directories (e.g., `.trellis/scripts/packages/cli/...`). Always double-check paths before running.
+When this repository maintains runtime/template twins under `.trellis/scripts/`
+and `packages/cli/src/templates/trellis/scripts/`, keep each changed runtime
+file synchronized with its exact counterpart. Review ownership and the diff
+first; apply only the authorized file changes and check parity afterward.
+Do not run a broad copy/delete over unrelated files, private data, or later
+user edits. This twin contract is not permission to distribute private specs,
+memory, journals, or research into public templates.

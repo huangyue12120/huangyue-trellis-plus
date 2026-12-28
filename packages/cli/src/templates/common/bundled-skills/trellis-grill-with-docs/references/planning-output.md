@@ -10,6 +10,19 @@ This reference adapts Matt Pocock's `to-spec`, `to-tickets`, `research`, `protot
 - Use a **prototype** only when running a small, disposable experiment can distinguish design options. Preserve the question, setup, result, and limitations; do not treat prototype code as production implementation.
 - Use a **wayfinder-style decision map** only when several unresolved decisions span sessions or tasks. Keep each decision connected to its evidence and return to the ordinary Trellis specification route once the map is no longer needed.
 
+## From Clarification To Evidence
+
+When reframing or sharpening is useful, preserve the original request,
+proposed interpretation, source, exact user decision, and remaining gaps in
+the normal task artifacts. A reframed scope is a proposal until the user
+decides; material changes to an approved plan return to final review.
+
+For each affected acceptance criterion, plan the user path, existing harness
+check, observable artifact, and relevant cleanup/final rerun. Mark generated
+checks as drafts until executed. Keep missing coverage, stale inputs,
+interruption, absent artifacts, and failed controls visible. Do not invent a
+new verification ledger or make optional costly experiments a universal gate.
+
 ## Boundaries
 
 - Do not split a simple, well-scoped change merely to imitate a ticketing workflow.

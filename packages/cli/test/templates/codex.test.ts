@@ -7,7 +7,11 @@ import {
   getConfigTemplate,
   getHooksConfig,
 } from "../../src/templates/codex/index.js";
-import { resolveAllAsSkills } from "../../src/configurators/shared.js";
+import { collectCodexTemplates } from "../../src/configurators/codex.js";
+import {
+  renderTemplateMap,
+  resolveAllAsSkills,
+} from "../../src/configurators/shared.js";
 import { AI_TOOLS } from "../../src/types/ai-tools.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +24,22 @@ const EXPECTED_AGENT_NAMES = [
 ];
 
 const EMPTY_EXCEPT_PASS_RE = /except[^\n]*:\n\s*pass\s*$/m;
+
+describe("codex neutral command references", () => {
+  it("renders the finish-work retry route without nested command wrappers", () => {
+    const templates = renderTemplateMap(collectCodexTemplates());
+    const finish = templates.get(".agents/skills/trellis-finish-work/SKILL.md");
+
+    expect(finish).toContain(
+      "For a completed delivery, return to Phase 3.4 and its separate commit\n" +
+        "  authorization before retrying `finish-work` (Trellis command).",
+    );
+    expect(finish).not.toContain("``finish-work");
+    expect(finish).not.toContain("(Trellis command)`");
+    expect(finish).not.toContain("{{CMD_REF:");
+    expect(finish).not.toContain("$finish-work");
+  });
+});
 
 // Shared skills are now sourced from common/ via resolveAllAsSkills
 describe("codex shared skills (from common source)", () => {

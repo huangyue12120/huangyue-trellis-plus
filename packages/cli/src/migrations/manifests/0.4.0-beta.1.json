@@ -12,217 +12,289 @@
       "type": "safe-file-delete",
       "from": ".claude/commands/trellis/before-backend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"]
+      "allowed_hashes": [
+        "7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".claude/commands/trellis/before-frontend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"]
+      "allowed_hashes": [
+        "a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".claude/commands/trellis/check-backend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"]
+      "allowed_hashes": [
+        "4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".claude/commands/trellis/check-frontend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"]
+      "allowed_hashes": [
+        "5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".cursor/commands/trellis-before-backend-dev.md",
       "description": "Replaced by trellis-before-dev.md",
-      "allowed_hashes": ["7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"]
+      "allowed_hashes": [
+        "7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".cursor/commands/trellis-before-frontend-dev.md",
       "description": "Replaced by trellis-before-dev.md",
-      "allowed_hashes": ["a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"]
+      "allowed_hashes": [
+        "a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".cursor/commands/trellis-check-backend.md",
       "description": "Replaced by trellis-check.md",
-      "allowed_hashes": ["4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"]
+      "allowed_hashes": [
+        "4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".cursor/commands/trellis-check-frontend.md",
       "description": "Replaced by trellis-check.md",
-      "allowed_hashes": ["5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"]
+      "allowed_hashes": [
+        "5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".iflow/commands/trellis/before-backend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"]
+      "allowed_hashes": [
+        "7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".iflow/commands/trellis/before-frontend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"]
+      "allowed_hashes": [
+        "a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".iflow/commands/trellis/check-backend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"]
+      "allowed_hashes": [
+        "4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".iflow/commands/trellis/check-frontend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"]
+      "allowed_hashes": [
+        "5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".opencode/commands/trellis/before-backend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"]
+      "allowed_hashes": [
+        "7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".opencode/commands/trellis/before-frontend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"]
+      "allowed_hashes": [
+        "a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".opencode/commands/trellis/check-backend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"]
+      "allowed_hashes": [
+        "4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".opencode/commands/trellis/check-frontend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"]
+      "allowed_hashes": [
+        "5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kilocode/workflows/before-backend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"]
+      "allowed_hashes": [
+        "7e35444de2a5779ef39944f17f566ea21d2ed7f4994246f4cfe6ebf9a11dd3e3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kilocode/workflows/before-frontend-dev.md",
       "description": "Replaced by before-dev.md",
-      "allowed_hashes": ["a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"]
+      "allowed_hashes": [
+        "a6225f9d123dbd4a7aec822652030cae50be3f5b308297015e04d42b23a27b2a"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kilocode/workflows/check-backend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"]
+      "allowed_hashes": [
+        "4e81a28d681ea770f780df55a212fd504ce21ee49b44ba16023b74b5c243cef3"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kilocode/workflows/check-frontend.md",
       "description": "Replaced by check.md",
-      "allowed_hashes": ["5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"]
+      "allowed_hashes": [
+        "5e8e3b682032ba0dd6bb843dd4826fff0159f78a7084964ccb119c6cf98b3d91"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".gemini/commands/trellis/before-backend-dev.toml",
       "description": "Replaced by before-dev.toml",
-      "allowed_hashes": ["c384cda35b0e57de4a84d2812d59fd223c998be2aaa16a0620d7b987a08f6e33"]
+      "allowed_hashes": [
+        "c384cda35b0e57de4a84d2812d59fd223c998be2aaa16a0620d7b987a08f6e33"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".gemini/commands/trellis/before-frontend-dev.toml",
       "description": "Replaced by before-dev.toml",
-      "allowed_hashes": ["3e1ad82280f2aaabe60b93ec3e76c1017ef6282319d061e1a3de556b421317e2"]
+      "allowed_hashes": [
+        "3e1ad82280f2aaabe60b93ec3e76c1017ef6282319d061e1a3de556b421317e2"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".gemini/commands/trellis/check-backend.toml",
       "description": "Replaced by check.toml",
-      "allowed_hashes": ["8f872a2eea659abce0cbdc40ee6a197e70ffa4a4e0cbdc42ea9bb026af1cfe79"]
+      "allowed_hashes": [
+        "8f872a2eea659abce0cbdc40ee6a197e70ffa4a4e0cbdc42ea9bb026af1cfe79"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".gemini/commands/trellis/check-frontend.toml",
       "description": "Replaced by check.toml",
-      "allowed_hashes": ["4fb9eecf75f5efc0d9a38becc459d503261ecc5e69906cdfc489b2ef065944a6"]
+      "allowed_hashes": [
+        "4fb9eecf75f5efc0d9a38becc459d503261ecc5e69906cdfc489b2ef065944a6"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".agents/skills/before-backend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"]
+      "allowed_hashes": [
+        "4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".agents/skills/before-frontend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"]
+      "allowed_hashes": [
+        "679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".agents/skills/check-backend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"]
+      "allowed_hashes": [
+        "9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".agents/skills/check-frontend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"]
+      "allowed_hashes": [
+        "27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kiro/skills/before-backend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"]
+      "allowed_hashes": [
+        "4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kiro/skills/before-frontend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"]
+      "allowed_hashes": [
+        "679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kiro/skills/check-backend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"]
+      "allowed_hashes": [
+        "9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".kiro/skills/check-frontend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"]
+      "allowed_hashes": [
+        "27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".qoder/skills/before-backend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"]
+      "allowed_hashes": [
+        "4537ccee0071353beee636a052c01642a27a87b6b0a73e7bc872b2501547fa64"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".qoder/skills/before-frontend-dev/SKILL.md",
       "description": "Replaced by before-dev skill",
-      "allowed_hashes": ["679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"]
+      "allowed_hashes": [
+        "679c1708a4d9fbad5214db299a38366581684a9383cf51a5d8ac21f890d6ba0d"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".qoder/skills/check-backend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"]
+      "allowed_hashes": [
+        "9b312cfd7a07ed036769b387d84d642cd5e20f06b88e7b6a4626705fa8beb6fa"
+      ]
     },
     {
       "type": "safe-file-delete",
       "from": ".qoder/skills/check-frontend/SKILL.md",
       "description": "Replaced by check skill",
-      "allowed_hashes": ["27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"]
+      "allowed_hashes": [
+        "27b75f9eea472ed104f39a65bb78ae559cfe8730c85e0742e55fd575a4a2f854"
+      ]
     }
   ]
 }

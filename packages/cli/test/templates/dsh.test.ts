@@ -17,12 +17,15 @@ describe("dsh collectDshTemplates", () => {
     expect(start).toContain("name: trellis-start");
   });
 
-  it("renders CMD_REF as bare trellis-<name> skill references in entry skills", () => {
+  it("renders CMD_REF as bare trellis-<name> retry references in entry skills", () => {
     const files = collectDshTemplates();
     const finish = files.get(".dsh/skills/trellis-finish-work/SKILL.md");
-    // `{{CMD_REF:finish-work}}` → `` `trellis-finish-work` `` (dsh loads
-    // skills by name through its skill-loader tool)
-    expect(finish).toContain("`trellis-finish-work`");
+    expect(finish).toContain(
+      "For a completed delivery, return to Phase 3.4 and its separate commit\n" +
+        "  authorization before retrying trellis-finish-work.",
+    );
+    expect(finish).not.toContain("{{CMD_REF:");
+    expect(finish).not.toContain("/trellis:finish-work");
   });
 
   it("writes workflow + bundled skills to the shared .agents/skills/ root only", () => {

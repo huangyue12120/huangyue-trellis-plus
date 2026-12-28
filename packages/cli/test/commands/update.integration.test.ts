@@ -52,6 +52,7 @@ vi.mock("giget", async () => {
 
 import { init } from "../../src/commands/init.js";
 import { diagnose } from "../../src/commands/diagnose.js";
+import { rollback } from "../../src/commands/lifecycle.js";
 import {
   update,
   classifyMigrations,
@@ -59,6 +60,7 @@ import {
 } from "../../src/commands/update.js";
 import { createMigrationRegistry } from "../../src/migrations/index.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../../src/constants/paths.js";
+import { VERSION } from "../../src/constants/version.js";
 import { computeHash } from "../../src/utils/template-hash.js";
 import { workflowMdTemplate } from "../../src/templates/trellis/index.js";
 import {
@@ -1391,6 +1393,172 @@ describe("update() integration", () => {
       error: null,
     });
     expect(recovered.state.completedAt).toEqual(expect.any(String));
+  });
+
+  it.each([
+    {
+      title: "restores the exact preimage and removes an added reference",
+      editAfterUpdate: false,
+    },
+    {
+      title: "rejects later user edits without partially restoring files",
+      editAfterUpdate: true,
+    },
+  ])("[M2 update-rollback] $title", async ({ editAfterUpdate }) => {
+    vi.mocked(inquirer.prompt).mockReset().mockResolvedValue({ proceed: true });
+    await init({ yes: true, force: true, claude: true, codex: true });
+
+    const skillNames = [
+      "before-dev",
+      "brainstorm",
+      "break-loop",
+      "check",
+      "update-spec",
+    ];
+    const bundledFiles = [
+      "SKILL.md",
+      "references/memory-boundary.md",
+      "references/planning-output.md",
+      "references/questioning.md",
+      "references/routing-evidence.md",
+    ];
+    const managedPaths = [
+      ".trellis/workflow.md",
+      ...skillNames.flatMap((name) => [
+        `.agents/skills/trellis-${name}/SKILL.md`,
+        `.claude/skills/trellis-${name}/SKILL.md`,
+      ]),
+      ...["start", "continue", "finish-work"].map(
+        (name) => `.agents/skills/trellis-${name}/SKILL.md`,
+      ),
+      ...["continue", "finish-work"].map(
+        (name) => `.claude/commands/trellis/${name}.md`,
+      ),
+      ...bundledFiles.flatMap((relativePath) => [
+        `.agents/skills/trellis-grill-with-docs/${relativePath}`,
+        `.claude/skills/trellis-grill-with-docs/${relativePath}`,
+      ]),
+    ];
+    const currentTemplates = new Map(
+      managedPaths.map((relativePath) => [
+        relativePath,
+        readProjectFile(relativePath),
+      ]),
+    );
+    const addedPath =
+      ".agents/skills/trellis-grill-with-docs/references/questioning.md";
+    const previousTemplates = Object.fromEntries(
+      managedPaths
+        .filter((relativePath) => relativePath !== addedPath)
+        .map((relativePath) => [
+          relativePath,
+          `# Previously managed M2 fixture: ${relativePath}\n`,
+        ]),
+    );
+    stageVersionedUpgradeProject({
+      fromVersion: VERSION,
+      pristineTemplates: previousTemplates,
+    });
+    fs.unlinkSync(projectFile(addedPath));
+    writeHashesV2(
+      hashFilePath(),
+      Object.fromEntries(
+        Object.entries(readHashesV2(hashFilePath())).filter(
+          ([relativePath]) => relativePath !== addedPath,
+        ),
+      ),
+    );
+    const previousHashes = readProjectFile(".trellis/.template-hashes.json");
+    const protectedFiles = {
+      [FILE_NAMES.AGENTS]: `# User introduction\n${readProjectFile(FILE_NAMES.AGENTS)}\nUser-owned tail\n`,
+      "CLAUDE.md": "# User-owned Claude instructions\nPrivate fixture body.\n",
+      ".trellis/spec/private.md": "# Private project specification\n",
+      ".trellis/tasks/private/prd.md": "# Private task\n",
+      ".trellis/workspace/private/journal-1.md": "# Private journal\n",
+      ".agent-memory/events.jsonl": '{"event_id":"m2-isolation-sentinel"}\n',
+      ".user-settings.json": '{"synthetic_user_setting":true}\n',
+    };
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      writeProjectFile(relativePath, content);
+    }
+
+    await update({});
+
+    for (const [relativePath, content] of currentTemplates) {
+      expect(readProjectFile(relativePath), relativePath).toBe(content);
+    }
+    expect(
+      readProjectFile(".agents/skills/trellis-continue/SKILL.md"),
+    ).toContain("current six-field binding is verified");
+    expect(readProjectFile(".agents/skills/trellis-check/SKILL.md")).toContain(
+      "Exit zero alone does not prove behavior",
+    );
+    expect(
+      readProjectFile(".claude/commands/trellis/finish-work.md"),
+    ).toContain("never archived merely because this command was invoked");
+    expect(
+      readProjectFile(".claude/skills/trellis-break-loop/SKILL.md"),
+    ).toContain("source-linked candidate");
+    expect(
+      readProjectFile(".agents/skills/trellis-grill-with-docs/SKILL.md"),
+    ).toContain("declined independently or together");
+
+    const updated = readReleaseState(tmpDir);
+    if (updated.status !== "valid" || !updated.state.backupPath) {
+      throw new Error("M2 update did not create a release backup.");
+    }
+    expect(updated.state).toMatchObject({
+      status: "ready",
+      phase: "ready",
+      installedVersion: VERSION,
+      completedAt: expect.any(String),
+    });
+    const backupPath = updated.state.backupPath;
+    const backupManifest = readReleaseBackupManifest(tmpDir, backupPath);
+    expect(backupManifest.completedAt).toEqual(expect.any(String));
+    for (const relativePath of managedPaths) {
+      expect(Object.keys(backupManifest.files), relativePath).toContain(
+        relativePath,
+      );
+    }
+    expect(backupManifest.files[addedPath].before).toBeNull();
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      expect(readProjectFile(relativePath), relativePath).toBe(content);
+      if (relativePath !== FILE_NAMES.AGENTS) {
+        expect(Object.keys(backupManifest.files)).not.toContain(relativePath);
+      }
+    }
+
+    if (editAfterUpdate) {
+      const conflictPath = ".agents/skills/trellis-check/SKILL.md";
+      writeProjectFile(
+        conflictPath,
+        `${readProjectFile(conflictPath)}\nUser edit after the update.\n`,
+      );
+      const beforeRollback = snapshotProject();
+
+      expect(() => rollback({ backupPath }, tmpDir)).toThrow(
+        "Rollback refused due to conflicts",
+      );
+      expect(snapshotProject()).toEqual(beforeRollback);
+    } else {
+      rollback({ backupPath }, tmpDir);
+
+      for (const [relativePath, content] of Object.entries(previousTemplates)) {
+        expect(readProjectFile(relativePath), relativePath).toBe(content);
+      }
+      expect(fs.existsSync(projectFile(addedPath))).toBe(false);
+      expect(readProjectFile(".trellis/.template-hashes.json")).toBe(
+        previousHashes,
+      );
+      expect(readReleaseState(tmpDir)).toMatchObject({
+        status: "valid",
+        state: { status: "ready", phase: "rollback", backupPath },
+      });
+    }
+    for (const [relativePath, content] of Object.entries(protectedFiles)) {
+      expect(readProjectFile(relativePath), relativePath).toBe(content);
+    }
   });
 
   it("#15b does not duplicate an existing user journal merge=union rule (#415)", async () => {

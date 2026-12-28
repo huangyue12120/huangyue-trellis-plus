@@ -21,6 +21,9 @@ Execute these steps:
    ```bash
    cat .trellis/spec/<package>/<layer>/index.md
    ```
+   Follow the discovered layout. Legacy single-package projects may keep
+   `.trellis/spec/<layer>/index.md`; do not create a package layer just to
+   match this example.
    Follow the **"Pre-Development Checklist"** section in the index.
 
 5. **Read the specific guideline files** listed in the Pre-Development Checklist that are relevant to your task. The index is NOT the goal — it points you to the actual guideline files (e.g., `error-handling.md`, `conventions.md`, `mock-strategies.md`). Read those files to understand the coding standards and patterns.
@@ -53,3 +56,14 @@ When the task changes observable behavior, identify the smallest public seam tha
 - Add or update a test at that seam when the repository's testing conventions provide one.
 - Keep tests focused on the contract and observable outcome; do not make internal structure the requirement.
 - For pure documentation, planning, or configuration inventory changes, do not invent a test-driven implementation loop. Record the evidence and use the task's documented validation instead.
+
+For each affected acceptance criterion, map the user path to an existing
+harness check, observable artifact, and relevant cleanup/final rerun in the
+task's validation plan. Identify missing coverage before implementation.
+Generated checks remain drafts until executed; exit zero alone is not
+behavioral evidence. Use meaningful failure controls where a checker is part
+of the change, not a constant-success substitute.
+
+Plan minimum relevant verification even if optional costly verification is
+declined. Keep stale inputs, interrupted runs, absent artifacts, and a missing
+post-cleanup rerun visible rather than treating them as a verified delivery.

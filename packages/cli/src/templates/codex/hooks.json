@@ -41,13 +41,93 @@
         ]
       }
     ],
-    "SessionStart": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "SessionEnd": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "PreCompact": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "PostCompact": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "PreToolUse": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "PostToolUse": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "SubagentStop": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py", "timeout": 15}]}]
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON_CMD}} -X utf8 .codex/hooks/agent-memory.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   }
 }

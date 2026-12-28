@@ -59,6 +59,20 @@ When the request needs the dependency-frontier questioning method, recommendatio
 
 Do not invent a project-specific product/spec hierarchy. If the repository already has product, domain, or spec docs, use them. If it does not, proceed with the evidence that exists.
 
+## Intent Calibration
+
+Keep the original user wording and source separate from the Agent's
+interpretation and the exact proposal the user confirmed. Preserve withdrawal,
+replacement, stale evidence, and unresolved gaps rather than smoothing them
+into a confident summary. Confirmation for an earlier revision or different
+scope is not approval for this plan.
+
+If existing memory assistance is used, follow the bounded, verified-scope
+contract in {{CMD_REF:continue}}. Otherwise use the current request and task
+documents, naming the gap; do not create a store or manufacture confirmation.
+Use the existing grill references on demand for reframing or sharpening, not a
+second clarification entry or a compulsory questionnaire.
+
 ## Question Rules
 
 Ask only one question per message.

@@ -56,15 +56,18 @@ What broader problems does this bug reveal?
 - **Process Flaw**: Is there a development process improvement?
 - **Knowledge Gap**: Is the team missing some understanding?
 
-### 5. Knowledge Capture
+### 5. Correction Candidate
 
-Solidify insights into the system:
+Capture a source-linked candidate before changing rules:
 
-- [ ] Update `.trellis/spec/guides/` thinking guides
-- [ ] Update relevant `.trellis/spec/` docs
-- [ ] Create issue record (if applicable)
-- [ ] Create feature ticket for root fix
-- [ ] Update check guidelines if needed
+- Original user correction or observed failure, with an exact source reference
+- Agent interpretation, failed behavior, expected behavior, and relevant scope
+- Prevention options: prefer a structural fix or executable check when it addresses the cause
+- Proposed target, owner, reason, and overlap or conflict with existing rules
+- Review state, implementation permission, verification evidence, and promotion state kept separate
+
+Several summaries of one incident are not independent recurrences. Do not turn
+an isolated preference or an unverified explanation into a project-wide rule.
 
 ---
 
@@ -94,8 +97,13 @@ Please output analysis in this format:
 - **Design Improvement**: [Architecture-level suggestions]
 - **Process Improvement**: [Development process suggestions]
 
-### 5. Knowledge Capture
-- [ ] [Documents to update / tickets to create]
+### 5. Correction Candidate
+- Source and scope:
+- Original correction / observation:
+- Interpretation and proposed prevention:
+- Exact target, owner, and rule overlap:
+- Candidate review / implementation permission:
+- Verification / optional promotion:
 ```
 
 ---
@@ -171,18 +179,19 @@ Never express binary certainty when evidence is incomplete. Use "most likely", "
 
 ---
 
-## After Analysis: Immediate Actions
+## After Analysis: Review Before Action
 
-**IMPORTANT**: After completing the analysis above, you MUST immediately:
+1. Preserve the candidate and its source in the current task's artifacts. If an
+   existing, correctly scoped correction ledger is configured, use its current
+   contract; do not create another store or ledger to run this skill.
+2. Review the exact target and ownership through `update-spec` (Trellis command).
+   Discover the actual package/layer layout and inspect existing rules first.
+3. Implement only the reviewed change covered by explicit implementation
+   permission. Analysis, candidate review, and a passing check do not grant it.
+4. Verify the resulting behavior and record gaps. Long-term rule or memory
+   promotion is a separate reviewed decision with its own approval reference.
 
-1. **Update spec/guides** - Don't just list TODOs, actually update the relevant files:
-   - If it's a cross-platform issue → update `cross-platform-thinking-guide.md`
-   - If it's a cross-layer issue → update `cross-layer-thinking-guide.md`
-   - If it's a code reuse issue → update `code-reuse-thinking-guide.md`
-   - If it's domain-specific → update `backend/*.md` or `frontend/*.md`
-
-2. **Sync templates** - After updating `.trellis/spec/`, sync to `src/templates/markdown/spec/`
-
-3. **Commit the spec updates** - This is the primary output, not just the analysis text
-
-> **The analysis is worthless if it stays in chat. The value is in the updated specs.**
+Never automatically copy project-private specs, memory, journals, or research
+into public templates. Distribution scope and licensing need separate review.
+Do not commit, publish, or create external tickets as a side effect of analysis;
+those actions retain their normal authorization gates.

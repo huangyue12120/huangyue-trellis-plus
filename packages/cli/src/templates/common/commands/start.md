@@ -59,8 +59,17 @@ command when the session is ready to activate implementation; use
 that memory events remain unassigned. Do not infer a task from the current
 directory, the newest task, or a sole historical session.
 
+Before selecting the next action, consult a bounded intent view only when
+memory assistance is enabled, a store is already configured, and the current
+six-field binding is verified. Use the existing bounded view described in
+{{CMD_REF:continue}}, not a full-history search. Missing configuration,
+disabled assistance, a failed read, or a mismatched binding means explicit
+fallback to the current user request and task documents. Do not create a
+store, search other scopes, or infer confirmation to fill that gap.
+
 If automatic memory hooks or organization are unavailable, use the explicit
-scoped recovery command from `continue.md`. Treat its output as evidence only:
+scoped recovery command from {{CMD_REF:continue}} when its prerequisites hold.
+Treat its output as evidence only:
 select an earlier source by all six scope fields, inspect the first justified
 action and approval limits, and never advance task state or grant publication
 permission from recovery alone.

@@ -17,6 +17,34 @@ Keep these record types distinct:
 
 Each record keeps the existing project/worktree/task/session/Agent scope and a source reference. Preserve the original wording where it matters for review.
 
+## Bounded Existing Views
+
+Use only an already configured store and a verified current six-field binding.
+If assistance is disabled, configuration is absent, a read fails, or binding
+does not match, report bounded fallback to the current user request and task
+documents. Do not create a store, search another scope, or invent a source.
+
+Reuse the existing `agent_memory` CLI and schema. Global `--store` and `--scope`
+precede the subcommand. `intent-view` and `correction-view` support `--max-items`
+and `--omit-source`; `intent-render` and `correction-render` support
+`--max-chars`. Use a task-appropriate budget and the current worktree for
+document checks, not unrestricted history injection. Missing or omitted source
+text remains a gap when authority depends on it.
+
+An intent view distinguishes original wording, Agent interpretation, the
+proposal's exact revision/digest, current documents, confirmation, withdrawal,
+replacement, and stale or unresolved evidence. A new summary, ancestor/fork
+provenance, or confirmation of another target does not supply approval here.
+
+Correction views preserve independent original instances and counterexamples.
+Several summaries or new caller-chosen IDs for one original are not new
+recurrences. Propose the exact target and owner, inspect overlapping rules,
+and prefer structural or executable prevention where it addresses the cause.
+Candidate review, permission to implement, verification, and project promotion
+remain independent; use the project's Trellis `update-spec` workflow for the
+reviewed edit path.
+These are views of the existing ledger, not a new record format or rule engine.
+
 ## Promotion Rules
 
 - Do not treat raw task text, tool output, an Agent recommendation, or an old memory entry as a confirmed decision.

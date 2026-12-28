@@ -125,16 +125,23 @@ After implementation:
 
 ## Cross-Platform Template Consistency
 
-In Trellis, command templates (e.g., `record-session.md`) exist in **multiple platforms** with identical or near-identical content. This is a cross-layer boundary.
+Trellis shared commands and skills originate in
+`packages/cli/src/templates/common/`. The existing configurators render those
+sources into platform-specific files. Source ownership, rendering, and
+installed user content form a cross-layer boundary.
 
 ### Checklist: After Modifying Any Command Template
 
-- [ ] Find all platforms with the same command: `find src/templates/*/commands/trellis/ -name "<command>.*"`
-- [ ] Update all platform copies (Markdown `.md` and TOML `.toml`)
-- [ ] For Gemini TOML: adapt line continuations (`\\` vs `\`) and triple-quoted strings
-- [ ] Run `/trellis:check-cross-layer` to verify nothing was missed
-
-**Real-world example**: Updated `record-session.md` in Claude to use `--mode record`, but forgot iFlow, Kilo, OpenCode, and Gemini — caught by cross-layer check.
+- [ ] Locate the actual source owner and configurator using the project's
+      navigation policy; do not edit every generated platform copy
+- [ ] Update shared source once and compare rendered semantics through the
+      existing platform template maps
+- [ ] Keep legitimate frontmatter, placeholders, Markdown/TOML/JSON wrapping,
+      and platform capabilities distinct from semantic drift
+- [ ] Exercise actual init/update paths and preserve user-owned blocks and
+      conflicts; a full-file overwrite is not a reviewed merge
+- [ ] Use `trellis-check` for the applicable cross-layer review, not an obsolete
+      platform-specific command name
 
 ---
 

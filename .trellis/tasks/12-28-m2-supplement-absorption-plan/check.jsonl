@@ -1,0 +1,13 @@
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/prd.md","reason":"Review R1-R6 and AC1-AC9, preserving the historical planning boundary and explicit A-D implementation approval without commit/push/release authority."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/design.md","reason":"Check natural versus optional integration, no duplicate skills or kernels, ownership, failure fallback and rollback boundaries."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/absorption-inventory.md","reason":"Distinguish implemented kernels, distributed methods, stale local assets and unverified workflow or host integration."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/rule-audit.md","reason":"Verify the disposition of RG01-RG10, including preserved independent-entry safety reminders and semantic review limits."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/acceptance-matrix.md","reason":"Review T01-T21, meaningful negative controls, isolation, optional-off cases and separate static, synthetic, host and benefit evidence."}
+{"file":".trellis/tasks/12-28-m2-supplement-absorption-plan/research/evidence-and-limitations.md","reason":"Keep historical evidence separate from this run and preserve HEAD, private material and existing settings edits."}
+{"file":".trellis/spec/cli/backend/workflow-state-contract.md","reason":"Check completion, partial, paused, archive and approval behavior against the existing task lifecycle contract."}
+{"file":".trellis/spec/cli/backend/filesystem-safety.md","reason":"Check ownership-preserving update, rollback, conflict stops and protection of user blocks and private data."}
+{"file":".trellis/spec/cli/unit-test/index.md","reason":"Use the existing test conventions and harness; reject generated-but-unrun checks and overstated fixture evidence."}
+{"file": ".trellis/spec/cli/backend/workflow-skill-contracts.md", "reason": "Review approved A-D contracts, memory fallback, optional methods, actual archive/commit gates and ownership boundaries."}
+{"file": ".trellis/tasks/12-28-m2-supplement-absorption-plan/research/rule-authority-map.md", "reason": "Review RG01–RG10 authority, disposition and local ownership without treating semantic checks as automatic approval"}
+{"file": ".trellis/tasks/12-28-m2-supplement-absorption-plan/research/execution-record.md", "reason": "Fresh implementation evidence and limits; historical planning checks are not runtime or host proof"}
+{"file": ".trellis/tasks/12-28-m2-supplement-absorption-plan/research/acceptance-results.md", "reason": "Review per-case D/F/H/U evidence and unverified boundaries against fresh execution, not historical planning"}

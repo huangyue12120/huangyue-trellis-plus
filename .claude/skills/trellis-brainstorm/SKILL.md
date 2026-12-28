@@ -43,6 +43,8 @@ Use a concise title from the user's request. Both the title and `--description` 
 
 ## Planning Flow
 
+When the request needs the dependency-frontier questioning method, recommendation wording, or terminology/decision capture, use the bundled `trellis-grill-with-docs` skill as the single clarification entry. It supplements this Trellis workflow; it does not replace the task gate, the one-question rule, or the approval boundary.
+
 1. Capture the user's request and initial known facts in `prd.md`.
 2. Inspect available evidence before asking questions:
    - code, tests, fixtures, and configs
@@ -61,6 +63,20 @@ Use a concise title from the user's request. Both the title and `--description` 
 9. Only a subsequent user message that explicitly approves the latest planning summary authorizes `task.py start` and implementation. If the artifacts change materially after approval, repeat the final review.
 
 Do not invent a project-specific product/spec hierarchy. If the repository already has product, domain, or spec docs, use them. If it does not, proceed with the evidence that exists.
+
+## Intent Calibration
+
+Keep the original user wording and source separate from the Agent's
+interpretation and the exact proposal the user confirmed. Preserve withdrawal,
+replacement, stale evidence, and unresolved gaps rather than smoothing them
+into a confident summary. Confirmation for an earlier revision or different
+scope is not approval for this plan.
+
+If existing memory assistance is used, follow the bounded, verified-scope
+contract in /trellis:continue. Otherwise use the current request and task
+documents, naming the gap; do not create a store or manufacture confirmation.
+Use the existing grill references on demand for reframing or sharpening, not a
+second clarification entry or a compulsory questionnaire.
 
 ## Question Rules
 

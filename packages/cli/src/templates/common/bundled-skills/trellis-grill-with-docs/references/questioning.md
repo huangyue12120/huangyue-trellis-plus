@@ -26,6 +26,27 @@ For each turn:
 
 If repository evidence resolves the question, record the evidence instead of asking the user to repeat it. If no option is safe to recommend, ask a neutral question and mark the uncertainty.
 
+## Optional Reframe And Sharpen
+
+Use these methods only when they resolve a real decision gap and the user has
+not declined them. They are techniques within this entry, not new skills,
+mandatory rounds, or a fixed questionnaire.
+
+- **Reframe** when the request is anchored to a proposed solution but the
+  outcome is unclear. Restate the desired user outcome, distinguish facts from
+  assumptions, and offer the smallest relevant alternative. Do not silently
+  replace the user's goal. A change to scope, compatibility, or accepted risk
+  requires a fresh user decision before planning proceeds.
+- **Sharpen** when the goal is understood but acceptance is vague. Turn it into
+  an observable user path, a counterexample, and explicit exclusions. Keep the
+  original wording beside the proposed interpretation until confirmed; a more
+  precise recommendation is not user approval.
+
+Resolve technical unknowns through repository evidence or an authorized
+experiment. For an unresolved product preference, ask the single highest-value
+question and stop. Skip either method once the gap is closed; do not continue
+questioning to satisfy an invented round count.
+
 ## Stop Conditions
 
 Stop questioning when the remaining choices are implementation details covered by project conventions or when the user explicitly defers a non-blocking choice. Record deferred choices as unresolved; do not silently select them.

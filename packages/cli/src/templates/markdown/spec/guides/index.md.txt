@@ -67,16 +67,22 @@ These guides help you **ask the right questions before coding**.
 
 ---
 
-## Pre-Modification Rule (CRITICAL)
+## Pre-Modification Navigation
 
-> **Before changing ANY value, ALWAYS search first!**
+Before changing a value, identify its owner and consumers using the project's
+configured navigation policy. If the project requires graph-first analysis,
+follow it; an UNKNOWN result needs confirmation, not a low-risk label.
+Literal text search remains valid for exact strings and unresolved results.
+Without a configured graph tool, use the repository's available navigation;
+this guide does not require installing a particular tool.
 
 ```bash
-# Search for the value you're about to change
-grep -r "value_to_change" .
+# Confirm exact occurrences within the relevant source scope
+rg -n "value_to_change" <source-directory>
 ```
 
-This single habit prevents most "forgot to update X" bugs.
+Inspect ownership before changing every match: legitimate independent rules,
+platform frontmatter, and user-owned content are not automatic drift.
 
 ---
 

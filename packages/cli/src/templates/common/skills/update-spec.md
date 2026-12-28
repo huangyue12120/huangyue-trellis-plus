@@ -6,6 +6,27 @@ When you learn something valuable (from debugging, implementing, or discussion),
 
 ---
 
+## Review And Authority Boundary
+
+Start from a source-linked candidate, not an automatic rule edit. Preserve the
+original correction or observation, the Agent's interpretation, affected scope,
+and proposed prevention. Prefer a structural fix or executable check over more
+prose when it prevents the failure.
+
+Before writing, review the exact target, owner, and overlapping or conflicting
+rules. Candidate review, permission to implement the edit, verification, and
+long-term promotion are separate decisions. Implement only a target already
+covered by explicit implementation permission; otherwise report the candidate
+and request that decision. Repeated summaries of the same source do not count
+as independent recurrences.
+
+Project-private specs, memory, journals, and research must not be copied to
+public templates automatically. Review exact public scope and licensing
+separately. This skill does not authorize commits, publication, or memory
+promotion.
+
+---
+
 ## Code-Spec First Rule (CRITICAL)
 
 In this project, "spec" for implementation work means **code-spec**:
@@ -56,9 +77,10 @@ For triggered tasks, include all sections below:
 
 ```
 .trellis/spec/
-├── <layer>/           # Per-layer coding standards (e.g., backend/, frontend/, api/)
-│   ├── index.md       # Overview and links
-│   └── *.md           # Topic-specific guidelines
+├── <package>/
+│   └── <layer>/       # Package-scoped coding standards
+│       ├── index.md
+│       └── *.md
 └── guides/            # Thinking checklists (NOT coding specs!)
     ├── index.md       # Guide index
     └── *.md           # Topic-specific guides
@@ -68,7 +90,7 @@ For triggered tasks, include all sections below:
 
 | Type | Location | Purpose | Content Style |
 |------|----------|---------|---------------|
-| **Code-Spec** | `<layer>/*.md` | Tell AI "how to implement safely" | Signatures, contracts, matrices, cases, test points |
+| **Code-Spec** | `<package>/<layer>/*.md` | Tell AI "how to implement safely" | Signatures, contracts, matrices, cases, test points |
 | **Guide** | `guides/*.md` | Help AI "what to think about" | Checklists, questions, pointers to specs |
 
 **Decision Rule**: Ask yourself:
@@ -84,6 +106,10 @@ For triggered tasks, include all sections below:
 | "Remember to check X when doing Y" | ❌ Spec file (too abstract for a spec) | ✅ `guides/` (thinking checklist) |
 
 **Guides should be short checklists that point to specs**, not duplicate the detailed rules.
+
+Use `get_context.py --mode packages` and the actual spec indexes to discover
+targets. Older single-package repositories may use `<layer>/*.md` directly;
+follow that layout rather than creating an unnecessary package directory.
 
 ---
 
@@ -117,10 +143,14 @@ Before editing, read the current code-spec to:
 - Find the right section for your update
 
 ```bash
-cat .trellis/spec/<category>/<file>.md
+cat .trellis/spec/<package>/<layer>/<file>.md
 ```
 
-### Step 4: Make the Update
+### Step 4: Make the Authorized Update
+
+Confirm that the reviewed target and edit are within the approved task scope.
+If they are not, stop at the candidate report; do not treat this checklist as
+permission to expand the task.
 
 Follow these principles:
 
@@ -322,6 +352,8 @@ Before finishing your code-spec update:
 - [ ] Is it in the right code-spec file?
 - [ ] Does it duplicate existing content?
 - [ ] Would a new team member understand it?
+- [ ] Are source, exact target, owner, and implementation permission recorded?
+- [ ] Are verification gaps and any separate promotion decision still visible?
 
 ---
 
@@ -336,7 +368,7 @@ Development Flow:
 ```
 
 - `{{CMD_REF:break-loop}}` - Analyzes bugs deeply, often reveals spec updates needed
-- `{{CMD_REF:update-spec}}` - Actually makes the updates
+- `{{CMD_REF:update-spec}}` - Reviews candidates and makes authorized updates
 - `{{CMD_REF:finish-work}}` - Reminds you to check if specs need updates
 
 ---

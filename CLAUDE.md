@@ -1,3 +1,13 @@
+<!-- TRELLIS:START -->
+# Trellis Workflow
+
+Follow `.trellis/workflow.md` for task phases, skill routing and approval gates.
+Read the relevant package/layer guidelines under `.trellis/spec/` before editing.
+Continue the existing task tree under `.trellis/tasks/`; session records live in
+`.trellis/workspace/`. Prefer the available Trellis command or skill for each
+phase. Existing user instructions outside this managed block remain unchanged.
+<!-- TRELLIS:END -->
+
 # CLAUDE.md
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
