@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .store import StoreError
+from .workflow_trace import WorkflowTrace
 
 TERMINALS = {"complete", "complete_with_lag", "deferred_with_lag", "failed_unknown", "disabled"}
 RETENTION_LIMITS = {"recent": 128, "pending": 512, "failures": 256, "retention": 128}
@@ -29,6 +30,8 @@ class HookDiagnostic:
     def __init__(self, root: Path, envelope: dict[str, Any]) -> None:
         self.started = time.monotonic()
         self.invocation = str(uuid.uuid4())
+        self.workflow_trace = WorkflowTrace.from_environment()
+        self.trace_parent = os.environ.get("AGENT_MEMORY_TRACE_PARENT_ID")
         self.directory = root / "diagnostics"
         self.path = self.directory / f"{self.invocation}.jsonl"
         self.failure_path = self.directory / "failures" / self.path.name
@@ -112,6 +115,15 @@ class HookDiagnostic:
                 record[name] = value
                 self.metadata[name] = value
         record["terminal"] = stage in TERMINALS
+        if self.workflow_trace:
+            component = "compact" if self.handler in {"PreCompact", "PostCompact"} else "tool" if self.handler in {"PreToolUse", "PostToolUse"} else "agent" if self.handler in {"SubagentStart", "SubagentStop"} else "checkpoint" if "checkpoint" in stage else "recovery" if "recovery" in stage else "memory" if stage in {"capture_pending", "persisted", "snapshot"} else "hook"
+            status = "started" if stage == "started" else "skipped" if stage == "disabled" else "passed" if stage in {"complete", "complete_with_lag", "persisted", "snapshot", "checkpoint", "recovery"} else "unknown"
+            self.workflow_trace.emit(component, f"hook.{stage}", status,
+                                     event_id=self.invocation if stage == "started" or stage in TERMINALS else None,
+                                     parent_event_id=self.trace_parent if stage == "started" or stage in TERMINALS else self.invocation,
+                                     event_kind="span" if stage == "started" or stage in TERMINALS else "observation",
+                                     duration_ms=record["elapsed_ms"], input_value=self.metadata["envelope_hash"],
+                                     reason_code="exception" if error else "deferred" if self.has_lag else "observed")
         record["derived_lag"] = self.has_lag
         self.history.append(record)
         primary_written = self._write_record(self.path, record)

@@ -43,6 +43,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { npmTagForVersion, npmVersionValue } from "./release-policy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
@@ -79,10 +80,7 @@ function tagVersionFromEnv() {
 }
 
 export function computeNpmTag(version) {
-  if (/-beta\./.test(version)) return "beta";
-  if (/-rc\./.test(version)) return "rc";
-  if (/-alpha\./.test(version)) return "alpha";
-  return "latest";
+  return npmTagForVersion(version);
 }
 
 export function npmVersionExists(pkgName, version) {
@@ -91,13 +89,12 @@ export function npmVersionExists(pkgName, version) {
       `npm view ${pkgName}@${version} version --json --registry=https://registry.npmjs.org/`,
       { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"], timeout: 15_000 },
     ).trim();
-    if (!out) return false;
-    // npm returns the literal version string for an exact-version match,
-    // and an empty body for unknown versions.
-    return JSON.parse(out) === version;
+    if (!out) throw new Error("Empty npm version response; refusing to assume absence");
+    if (npmVersionValue(JSON.parse(out)) !== version) throw new Error("Ambiguous npm version response");
+    return true;
   } catch (err) {
     const stderr = err.stderr?.toString() ?? "";
-    if (stderr.includes("E404") || stderr.includes("not found")) return false;
+    if (stderr.includes("E404")) return false;
     // Any other npm failure (network, auth) should surface; don't pretend
     // the version doesn't exist, because that would trigger a republish.
     throw err;
@@ -109,7 +106,8 @@ function npmViewJSON(args) {
     `npm view ${args} --json --registry=https://registry.npmjs.org/`,
     { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"], timeout: 15_000 },
   ).trim();
-  return out ? JSON.parse(out) : null;
+  if (!out) throw new Error("Empty npm metadata response");
+  return JSON.parse(out);
 }
 
 async function sleep(ms) {
@@ -190,11 +188,24 @@ function checkVersions({ requireTag, quiet = false }) {
   return { ...v, tagVersion };
 }
 
-function publishPlan({ output }) {
+async function publishPlan({ output, artifactDirectory }) {
   const v = checkVersions({ requireTag: false, quiet: output === "json" });
   const tag = computeNpmTag(v.cliVersion);
   const coreExists = npmVersionExists(v.coreName, v.coreVersion);
   const cliExists = npmVersionExists(v.cliName, v.cliVersion);
+  if (tag === "dev") {
+    if (coreExists !== cliExists) throw new Error("Partial dev package pair; manual inspection required");
+    if (coreExists) {
+      if (!artifactDirectory) throw new Error("Dev reuse requires verified artifacts via --artifacts");
+      const { verify } = await import("../../../scripts/release-artifacts.mjs");
+      const { assertPublishedPackage } = await import("./release-policy.js");
+      const manifest = verify(path.resolve(artifactDirectory));
+      if (manifest.version !== v.cliVersion) throw new Error("Artifact version mismatch");
+      for (const pkg of manifest.packages) {
+        assertPublishedPackage(pkg, npmViewJSON(`${pkg.name}@${pkg.version}`), tag);
+      }
+    }
+  }
   const plan = {
     version: v.cliVersion,
     tag,
@@ -286,13 +297,13 @@ async function verifyNpm({ packageFilter }) {
 
   for (const pkg of packages) {
     await retry(`${pkg.name}@${v.cliVersion}`, () => {
-      const version = npmViewJSON(`${pkg.name}@${v.cliVersion} version`);
+      const version = npmVersionValue(npmViewJSON(`${pkg.name}@${v.cliVersion} version`));
       if (version !== v.cliVersion) {
         fail(
           `${pkg.name}@${v.cliVersion} is not visible on the public npm registry.`,
         );
       }
-      const taggedVersion = npmViewJSON(`${pkg.name}@${tag} version`);
+      const taggedVersion = npmVersionValue(npmViewJSON(`${pkg.name}@${tag} version`));
       if (taggedVersion !== v.cliVersion) {
         fail(
           `${pkg.name}@${tag} resolves to ${taggedVersion ?? "nothing"}, expected ${v.cliVersion}.`,
@@ -334,7 +345,8 @@ async function main() {
       : rest.includes("--github")
         ? "github"
         : "text";
-    publishPlan({ output });
+    const artifactIndex = rest.indexOf("--artifacts");
+    await publishPlan({ output, artifactDirectory: artifactIndex < 0 ? undefined : rest[artifactIndex + 1] });
     return;
   }
   if (cmd === "verify-packed-cli") {
@@ -353,4 +365,9 @@ async function main() {
   fail(`unknown command: ${cmd}`);
 }
 
-main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

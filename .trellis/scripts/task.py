@@ -29,6 +29,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from agent_memory.workflow_trace import TraceSpan
 
 from common.log import Colors, colored
 from common.paths import (
@@ -830,7 +831,9 @@ def main() -> int:
     }
 
     if args.command in commands:
-        return commands[args.command](args)
+        with TraceSpan("task", f"task.{args.command}", input_value=vars(args)) as span:
+            span.result = commands[args.command](args)
+            return span.result
     else:
         show_usage()
         return 1

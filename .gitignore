@@ -150,6 +150,7 @@ vite.config.ts.timestamp-*
 .trellis/.developer
 .trellis/hooks.local.json
 .gitnexus/
+packages/cli/.npmrc
 
 # Multi-agent temp files
 .session-id

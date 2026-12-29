@@ -1,0 +1,10 @@
+{
+  "distribution": "@huangyue12120/huangyue-trellis-plus",
+  "version": "0.7.0-dev.20261229.1",
+  "description": "Opt-in workflow observability development candidate",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "Add dated dev release gates and bounded, body-free opt-in workflow traces with explicit disable and cleanup controls.",
+  "migrations": [],
+  "notes": "Development candidate only. Existing memory authority and host coverage boundaries remain unchanged. Debug mode is off by default; no memory or task contents are included."
+}

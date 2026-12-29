@@ -12,6 +12,7 @@ from .executor import EngineeringExecutor, ExecutorResult
 from .project_cli import PROJECT_COMMANDS, register_project_commands, run_project_command
 from .verification import VerificationLedger
 from .deliberation import DeliberationLedger
+from .workflow_trace import traced_memory_main
 
 def _document(path: str) -> dict:
     value = json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text(encoding="utf-8"))
@@ -25,6 +26,7 @@ def _release_state_disabled(worktree_root: Path) -> bool:
         return False
     return isinstance(state, dict) and state.get("schemaVersion") == 1 and state.get("disabled") is True
 
+@traced_memory_main
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store")

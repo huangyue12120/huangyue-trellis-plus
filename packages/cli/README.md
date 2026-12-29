@@ -69,6 +69,72 @@ pnpm build
 node packages/cli/bin/trellis.js --version
 ```
 
+### Personal `dev` candidate
+
+The dated development candidate is an explicit opt-in channel. Install the
+exact candidate when you need a reproducible update:
+
+```sh
+npm install --global @huangyue12120/huangyue-trellis-plus@0.7.0-dev.20261229.1
+```
+
+During an active debugging session, `@dev` is also available as a convenience
+selector. It never changes the `latest` channel:
+
+```sh
+npm install --global @huangyue12120/huangyue-trellis-plus@dev
+```
+
+The CLI and core packages are published as one matching pair. The CLI's packed
+dependency already pins the matching fork core version.
+
+Workflow tracing is off by default. Enable it from the project root with an
+external store so traces cannot enter the repository or an npm tarball:
+
+```sh
+export AGENT_MEMORY_TRACE_STORE=/absolute/path/to/agent-memory-traces
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.workflow_trace \
+  --store "$AGENT_MEMORY_TRACE_STORE" enable
+export AGENT_MEMORY_TRACE=1
+```
+
+Run the workflow you want to inspect, then review the bounded report:
+
+```sh
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.workflow_trace \
+  --store "$AGENT_MEMORY_TRACE_STORE" status
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.workflow_trace \
+  --store "$AGENT_MEMORY_TRACE_STORE" report
+```
+
+The trace is body-free: it stores run and scope hashes, event ordering,
+statuses, durations, reason codes, and evidence digests, never prompts,
+tokens, credentials, raw memory bodies, or private task contents. Each run is
+limited to 1 MiB and the store keeps at most 20 runs. Repository-owned hook,
+task, memory, checkpoint, recovery, and release boundaries are recorded;
+host events that cannot be observed stay `unknown` or `host_unavailable`.
+
+When debugging is complete, disable new trace events first, then remove only
+the selected trace data if desired. This does not delete durable memory:
+
+```sh
+export AGENT_MEMORY_TRACE=0
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.workflow_trace \
+  --store "$AGENT_MEMORY_TRACE_STORE" disable
+unset AGENT_MEMORY_TRACE AGENT_MEMORY_TRACE_RUN_ID
+PYTHONPATH=.trellis/scripts python3 -m agent_memory.workflow_trace \
+  --store "$AGENT_MEMORY_TRACE_STORE" cleanup --keep 10
+```
+
+Upgrading or downgrading does not enable tracing, change its external store,
+or rewrite durable memory. To return a project to the published fork baseline,
+install the exact prior CLI and run the normal update path:
+
+```sh
+npm install --global @huangyue12120/huangyue-trellis-plus@0.1.1
+trellis update --force --allow-downgrade
+```
+
 The inherited CLI requires Node.js 18.17+ and Python 3.9+. The initial
 AgentMemory support target is Codex on Linux/POSIX; other hosts and minimum
 Python versions require their own runtime evidence. Development and release

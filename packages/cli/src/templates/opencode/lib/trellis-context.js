@@ -8,7 +8,6 @@
 import {
   existsSync,
   readFileSync,
-  appendFileSync,
   readdirSync,
   realpathSync,
   statSync,
@@ -19,19 +18,14 @@ import { execSync } from "child_process";
 import { createHash } from "crypto";
 import { Buffer, isUtf8 } from "buffer";
 import process from "process";
+import { emitWorkflowTrace } from "./workflow-trace.js";
 
 const PYTHON_CMD = platform() === "win32" ? "python" : "python3";
-// Debug logging
-const DEBUG_LOG = "/tmp/trellis-plugin-debug.log";
-
 function debugLog(prefix, ...args) {
-  const timestamp = new Date().toISOString();
-  const msg = `[${timestamp}] [${prefix}] ${args.map((a) => (typeof a === "object" ? JSON.stringify(a) : a)).join(" ")}\n`;
-  try {
-    appendFileSync(DEBUG_LOG, msg);
-  } catch {
-    // ignore
-  }
+  emitWorkflowTrace({
+    component: "hook", operation: "opencode.debug", status: "unknown",
+    source: "observed", reason_code: "observed", input_value: { prefix, args },
+  });
 }
 
 function stringValue(value) {

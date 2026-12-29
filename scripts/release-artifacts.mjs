@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { npmObject, publishPackagePair } from "../packages/cli/scripts/release-policy.js";
+import { checkSourcePublicScope } from "./release-source-privacy.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const upstream = "f089cb3286071199e84118dee86b6d76aab032f1";
@@ -110,6 +112,7 @@ function verifySourceTree(repository, revision, directory) {
       .update(`blob ${contents.length}\0`).update(contents).digest("hex");
     assert(object === entry.object, `Source blob differs from pinned Git object: ${entry.filename}`);
   }
+  checkSourcePublicScope(directory, expected);
   return submodules;
 }
 
@@ -226,6 +229,7 @@ function prepare(directory) {
   const metadata = packages();
   const version = metadata.cli.version;
   const commit = validateTag(version);
+  checkSourcePublicScope(root, gitEntries(root, commit, []));
   assert(!fs.existsSync(directory) || fs.readdirSync(directory).length === 0, "Artifact directory must be empty");
   fs.mkdirSync(directory, { recursive: true });
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "htp-release-"));
@@ -467,7 +471,7 @@ function registryPackage(name, version) {
   const response = execFileSync("npm", [
     "view", `${name}@${version}`, "--json", "--registry=https://registry.npmjs.org/",
   ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
-  return JSON.parse(response);
+  return npmObject(JSON.parse(response));
 }
 
 function publish(directory) {
@@ -476,28 +480,23 @@ function publish(directory) {
   assert(process.env.GITHUB_ACTIONS === "true" && process.env.ACTIONS_ID_TOKEN_REQUEST_URL, "Publication requires GitHub Actions OIDC");
   const npmVersion = run("npm", ["--version"]).split(".").map(Number);
   assert(npmVersion[0] > 11 || (npmVersion[0] === 11 && (npmVersion[1] > 5 || (npmVersion[1] === 5 && npmVersion[2] >= 1))), "npm >=11.5.1 is required");
-  const tag = /-(alpha|beta|rc)\./.exec(manifest.version)?.[1] ?? "latest";
-  for (const key of ["core", "cli"]) {
-    const pkg = manifest.packages.find((candidate) => candidate.key === key);
-    let published;
-    try {
-      published = registryPackage(pkg.name, pkg.version);
-    } catch (error) {
-      assert(error.stderr?.toString().includes("E404"), `npm lookup failed for ${pkg.name}; refusing to assume absence`);
-    }
-    if (published) {
-      assert(published.dist?.integrity === pkg.integrity, `${pkg.name} already exists with different bytes`);
-      assert(published["dist-tags"]?.[tag] === pkg.version, `${pkg.name} has an inconsistent ${tag} tag`);
-      continue;
-    }
-    run("npm", [
+  return publishPackagePair(manifest.packages, {
+    lookup: (pkg) => {
+      try {
+        return registryPackage(pkg.name, pkg.version);
+      } catch (error) {
+        assert(error.stderr?.toString().includes("E404"), `npm lookup failed for ${pkg.name}; refusing to assume absence`);
+        return null;
+      }
+    },
+    readTags: (name) => npmObject(JSON.parse(execFileSync("npm", [
+      "view", name, "dist-tags", "--json", "--registry=https://registry.npmjs.org/",
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 }))),
+    publish: (pkg, tag) => run("npm", [
       "publish", path.join(directory, pkg.filename), "--access", "public",
       "--ignore-scripts", "--provenance", "--tag", tag, "--registry=https://registry.npmjs.org/",
-    ]);
-    const actual = registryPackage(pkg.name, pkg.version);
-    assert(actual.dist?.integrity === pkg.integrity, `${pkg.name} published integrity differs`);
-    assert(actual["dist-tags"]?.[tag] === pkg.version, `${pkg.name} published dist-tag differs`);
-  }
+    ]),
+  });
 }
 
 export { archiveTree, extractArchive, pinnedManagerPack, rebuild, requireSubmoduleLicenses, verify, verifyBuildInputs, verifyPackage, verifyPackageCorrespondence, verifyReleaseMetadata, verifyReleaseRecord, verifySourceTree };

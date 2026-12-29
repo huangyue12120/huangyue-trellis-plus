@@ -10,6 +10,7 @@
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runDevRelease } from "./release-dev.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_DIR = path.resolve(__dirname, "..");
@@ -124,7 +125,11 @@ function assertPushLanded(branch, tag) {
 }
 
 function main() {
-  const [type = "patch"] = process.argv.slice(2);
+  const [type = "patch", ...argumentsList] = process.argv.slice(2);
+  if (type === "dev") {
+    runDevRelease(argumentsList);
+    return;
+  }
   if (!RELEASE_TYPES.has(type)) {
     fail(`usage: release.js <patch|minor|major|beta|rc|promote>`);
   }

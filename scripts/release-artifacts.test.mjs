@@ -176,6 +176,7 @@ test("version gate fails closed on upstream identities, bad aliases, and bad tag
   fs.mkdirSync(path.join(temporary, "packages/core"), { recursive: true });
   fs.writeFileSync(path.join(temporary, "package.json"), '{"type":"module"}');
   fs.copyFileSync(path.join(root, "packages/cli/scripts/release-preflight.js"), script);
+  fs.copyFileSync(path.join(root, "packages/cli/scripts/release-policy.js"), path.join(path.dirname(script), "release-policy.js"));
   const core = { name: coreName, version: "0.2.0" };
   const cli = {
     name: cliName,
@@ -244,6 +245,38 @@ test("complete source verification detects missing files, altered blobs, and exe
   assert.throws(() => verifySourceTree(repository, tree, source), /differs from pinned Git object/);
   fs.unlinkSync(path.join(source, "source.txt"));
   assert.throws(() => verifySourceTree(repository, tree, source), /paths do not match/);
+});
+
+test("complete source archive fails closed on tracked private candidates and requires exact reviewed blobs", (context) => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "htp-source-privacy-test-"));
+  context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+  const repository = path.join(temporary, "repository");
+  fs.mkdirSync(path.join(repository, ".trellis/tasks/example"), { recursive: true });
+  const filename = ".trellis/tasks/example/prd.md";
+  fs.writeFileSync(path.join(repository, filename), "synthetic public-scope fixture\n");
+  const git = (...argumentsList) => execFileSync("git", argumentsList, { cwd: repository, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", ".");
+  let tree = git("write-tree");
+  assert.throws(() => archiveTree(repository, tree, path.join(temporary, "blocked"), []), /Source privacy gate blocked 1/);
+  const review = {
+    schema_version: 1,
+    reviewed_entries: [{ path: filename, git_blob: git("hash-object", filename), classification: "public", review_ref: "synthetic-fixture-review" }],
+  };
+  fs.mkdirSync(path.join(repository, "scripts"));
+  fs.writeFileSync(path.join(repository, "scripts/release-source-public-scope.json"), JSON.stringify(review));
+  git("add", ".");
+  tree = git("write-tree");
+  assert.doesNotThrow(() => archiveTree(repository, tree, path.join(temporary, "approved"), []));
+  fs.writeFileSync(path.join(repository, filename), "modified synthetic fixture\n");
+  git("add", ".");
+  tree = git("write-tree");
+  assert.throws(() => archiveTree(repository, tree, path.join(temporary, "stale"), []), /Stale source public-scope approval/);
+  fs.writeFileSync(path.join(repository, filename), "synthetic public-scope fixture\n");
+  fs.writeFileSync(path.join(repository, ".env"), "SYNTHETIC_PRIVATE_SENTINEL\n");
+  git("add", ".");
+  tree = git("write-tree");
+  assert.throws(() => archiveTree(repository, tree, path.join(temporary, "forbidden"), []), /Source privacy gate blocked/);
 });
 
 test("archive extraction rejects traversal, escaping links, and entries beneath links", (context) => {

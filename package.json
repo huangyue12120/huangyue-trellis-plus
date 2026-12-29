@@ -15,6 +15,7 @@
     "release:minor": "pnpm --filter ./packages/cli release:minor",
     "release:major": "pnpm --filter ./packages/cli release:major",
     "release:beta": "pnpm --filter ./packages/cli release:beta",
+    "release:dev": "pnpm --filter ./packages/cli release:dev",
     "release:rc": "pnpm --filter ./packages/cli release:rc",
     "release:promote": "pnpm --filter ./packages/cli release:promote",
     "release:check": "node packages/cli/scripts/release-preflight.js check-versions",

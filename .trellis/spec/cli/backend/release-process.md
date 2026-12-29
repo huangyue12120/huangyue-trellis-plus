@@ -21,7 +21,10 @@ This is a local compatibility key, not an upstream registry dependency.
 Official publication runs only through `.github/workflows/publish.yml`, on
 `v<version>` tag pushes in the product repository. A GitHub Release event
 does not trigger publication. The tag must match both package versions and
-point to a commit on `main`.
+point to a commit on the release branch. Stable releases require `main`;
+`0.7.0-dev.YYYYMMDD.N` releases require the configured `v0.7-dev` branch and
+publish only under the npm `dev` dist-tag. An unrecognized prerelease must
+fail closed instead of falling through to `latest`.
 
 Configure an `npm` GitHub environment and npm Trusted Publishers for both
 package identities, referencing this repository, `publish.yml`, and the `npm`
@@ -141,6 +144,81 @@ tarballs. A successful build or the presence of `dist/index.js` is not enough.
 This establishes matching source and integrity, not a claim of bit-for-bit
 reproducible builds. Supply the recorded Node.js version and architecture
 when rebuilding with the offline store.
+
+## Development release channel
+
+### 1. Scope / Trigger
+
+- Trigger: preparing, publishing, or reviewing a personal-use development
+  candidate that exists solely for convenient npm installation.
+- The branch must be `v0.7-dev`, both package versions must be the exact same
+  `0.7.0-dev.YYYYMMDD.N`, and the corresponding Git tag must be
+  `v0.7.0-dev.YYYYMMDD.N`.
+
+### 2. Signatures
+
+- `planDevRelease(snapshot, { date, now })` returns the next exact local
+  version plan and never reserves or publishes anything.
+- `observeDevRelease()` performs read-only npm, Git branch, commit, and tag
+  queries in the Asia/Shanghai timezone.
+- `publishPackagePair(packages, { lookup, readTags, publish })` publishes or
+  idempotently reuses the exact core/CLI pair.
+
+### 3. Contracts
+
+- `YYYYMMDD` is the current Asia/Shanghai release date; the observation date
+  and requested date must match it.
+- `N` is the first positive sequence unused by local tags, remote tags, and
+  both registry version histories for that date.
+- Both registry histories must contain the same dev versions and the same
+  `dev` dist-tag. A partial or ambiguous pair fails closed.
+- Publication uses npm dist-tag `dev` only. Before and after publication,
+  both package `latest` tags must be identical to their observed baselines.
+- Existing versions may be reused only when registry integrity and the `dev`
+  dist-tag match the verified artifacts.
+
+### 4. Validation & Error Matrix
+
+- Wrong branch or source commit -> reject.
+- Stale observation/request date -> reject.
+- Registry, remote, or local observation failure -> reject.
+- Partial dev pair or mismatched histories -> require manual inspection.
+- Integrity or dist-tag mismatch -> reject; never overwrite a version.
+- Any `latest` change observed during publication -> stop and preserve the
+  failure for manual inspection.
+
+### 5. Good/Base/Bad Cases
+
+- Good: a fresh same-day observation produces `...20261229.1`, verifies both
+  package histories, and publishes core then CLI under `dev`.
+- Base: both versions already exist with matching integrity and tags; the
+  pair is reused without publication or moving `latest`.
+- Bad: the candidate was planned on a prior calendar day, or only one package
+  exists. Neither is silently refreshed or completed.
+
+### 6. Tests Required
+
+- Unit tests cover version parsing, channel selection, branch selection,
+  date validation, stale observations, sequence selection, pair idempotence,
+  and `latest` protection.
+- Integration evidence must record the exact source commit, tag, package
+  versions, registry observations, and both `latest` baselines.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```text
+Reuse a version planned for 20261228 when the current Shanghai date is
+20261229, then continue with the stale manifest.
+```
+
+#### Correct
+
+```text
+Run a fresh same-day read-only observation, reject the stale candidate, and
+create a new exact-version plan and matching product manifest.
+```
 
 ## Fork version history
 

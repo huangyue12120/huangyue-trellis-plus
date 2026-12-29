@@ -142,6 +142,10 @@ describe("update() integration", () => {
     await init({ yes: true, force: true });
     // This suite replays inherited upstream update behavior, so the fixture
     // starts on the injected upstream version rather than the product's.
+    setProjectToUpstreamVersion();
+  }
+
+  function setProjectToUpstreamVersion(): void {
     fs.writeFileSync(versionFilePath(), UPSTREAM_VERSION);
   }
 
@@ -352,6 +356,7 @@ describe("update() integration", () => {
 
   it("[issue-zcode-plugin-hint] zcode update prints the bilingual plugin hint when already up to date", async () => {
     await init({ yes: true, force: true, zcode: true });
+    setProjectToUpstreamVersion();
 
     const originalVitest = process.env.VITEST;
     const originalQuiet = process.env.TRELLIS_QUIET;
@@ -383,6 +388,7 @@ describe("update() integration", () => {
 
   it("[issue-zcode-plugin-hint] zcode update prints the bilingual plugin hint after applying changes", async () => {
     await init({ yes: true, force: true, zcode: true });
+    setProjectToUpstreamVersion();
     writeProjectFile(MANAGED_FILE, "user modified content");
 
     const originalVitest = process.env.VITEST;
@@ -674,6 +680,7 @@ describe("update() integration", () => {
 
   it("#4e appends Trellis Copilot guidance to existing repo instructions", async () => {
     await init({ yes: true, force: true, copilot: true });
+    setProjectToUpstreamVersion();
 
     const userContent =
       "# Repo Copilot Instructions\n\nReview app code first.\n";
@@ -704,6 +711,7 @@ describe("update() integration", () => {
 
   it("#4f refreshes only the Trellis Copilot guidance block", async () => {
     await init({ yes: true, force: true, copilot: true });
+    setProjectToUpstreamVersion();
 
     const oldBlock = getCopilotInstructions().replace(
       "Group duplicate root-cause findings into one comment",
