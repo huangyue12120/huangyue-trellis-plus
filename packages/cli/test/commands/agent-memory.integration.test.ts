@@ -100,8 +100,8 @@ describe("AgentMemory lifecycle integration", () => {
     expect(fs.existsSync(path.join(tmpDir, ".codex/agent-memory.json"))).toBe(false);
   });
 
-  it("#3 repeated init and update preserve identities, session bindings and user hook handlers", async () => {
-    await init({ yes: true, codex: true, force: true });
+  it("#3 explicit memory opt-out and update preserve identities, session bindings and user hook handlers", async () => {
+    await init({ yes: true, codex: true, force: true, memory: true });
     const config = memoryConfig();
     config.enabled = false;
     config.sessions = { "session-a": { task_id: "task-a" } };
@@ -112,7 +112,7 @@ describe("AgentMemory lifecycle integration", () => {
     hooks.hooks.SessionStart.push({ matcher: "user-matcher", hooks: [userHandler] });
     write(".codex/hooks.json", JSON.stringify(hooks));
 
-    await init({ yes: true, codex: true, force: true });
+    await init({ yes: true, codex: true, force: true, noMemory: true });
     await update({ force: true });
 
     expect(memoryConfig()).toEqual(config);
@@ -125,7 +125,7 @@ describe("AgentMemory lifecycle integration", () => {
     const memoryHandlers = after.hooks.SessionStart.flatMap((group) =>
       group.hooks.filter((handler) => handler.command.includes("agent-memory.py")),
     );
-    expect(memoryHandlers).toHaveLength(1);
+    expect(memoryHandlers).toHaveLength(0);
   });
 
   it.each(["skip", "append"] as const)("#4 %s mode retains existing memory config and hooks", async (mode) => {

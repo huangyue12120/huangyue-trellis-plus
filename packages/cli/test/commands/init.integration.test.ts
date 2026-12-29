@@ -97,6 +97,94 @@ describe("init() integration", () => {
     expect(fs.readdirSync(tmpDir)).toEqual([]);
   });
 
+  it.each([
+    { initialMemory: false, platformFlag: false, hasTask: false },
+    { initialMemory: false, platformFlag: true, hasTask: false },
+    { initialMemory: true, platformFlag: false, hasTask: false },
+    { initialMemory: true, platformFlag: true, hasTask: false },
+    { initialMemory: false, platformFlag: false, hasTask: true },
+    { initialMemory: false, platformFlag: true, hasTask: true },
+    { initialMemory: true, platformFlag: false, hasTask: true },
+    { initialMemory: true, platformFlag: true, hasTask: true },
+  ])(
+    "reconciles explicit reinit choices from memory=$initialMemory with platformFlag=$platformFlag and hasTask=$hasTask",
+    async ({ initialMemory, platformFlag, hasTask }) => {
+      await init({
+        yes: true,
+        codex: true,
+        memory: initialMemory,
+        herdrMcp: initialMemory,
+      });
+      if (hasTask) {
+        fs.mkdirSync(path.join(tmpDir, ".trellis/tasks/existing-task"));
+      }
+      const configPath = path.join(tmpDir, ".codex/agent-memory.json");
+      const hooksPath = path.join(tmpDir, ".codex/hooks.json");
+      const tomlPath = path.join(tmpDir, ".codex/config.toml");
+      const selectionPath = path.join(
+        tmpDir,
+        ".trellis/optional-features.json",
+      );
+      const original = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      const customized = {
+        ...original,
+        store: ".custom-memory",
+        sessions: { current: { agent_id: "existing-agent" } },
+        custom: "preserve",
+      };
+      fs.writeFileSync(configPath, JSON.stringify(customized));
+      const hooks = JSON.parse(fs.readFileSync(hooksPath, "utf-8"));
+      hooks.hooks.CustomEvent = [{ hooks: [{ command: "user-hook" }] }];
+      fs.writeFileSync(hooksPath, JSON.stringify(hooks));
+      fs.appendFileSync(
+        tomlPath,
+        '\n[mcp_servers.user_server]\ncommand = "user-server"\n',
+      );
+      const agentPath = path.join(
+        tmpDir,
+        ".codex/agents/trellis-implement.toml",
+      );
+      const originalAgent = fs.readFileSync(agentPath, "utf-8");
+      fs.writeFileSync(agentPath, `${originalAgent}\nuser_setting = "keep"\n`);
+      const enabled = !initialMemory;
+      const options = {
+        yes: true,
+        codex: platformFlag || undefined,
+        memory: enabled,
+        herdrMcp: enabled,
+      };
+
+      await init(options);
+
+      expect(JSON.parse(fs.readFileSync(configPath, "utf-8"))).toEqual({
+        ...customized,
+        enabled,
+      });
+      const currentHooks = fs.readFileSync(hooksPath, "utf-8");
+      expect(currentHooks.includes("agent-memory.py")).toBe(enabled);
+      expect(currentHooks).toContain("user-hook");
+      const currentToml = fs.readFileSync(tomlPath, "utf-8");
+      expect(currentToml.includes("[mcp_servers.trellis_herdr]")).toBe(enabled);
+      expect(currentToml).toContain(
+        '[mcp_servers.user_server]\ncommand = "user-server"',
+      );
+      expect(JSON.parse(fs.readFileSync(selectionPath, "utf-8"))).toMatchObject(
+        {
+          agent_memory: { enabled },
+          herdr_mcp: { enabled },
+        },
+      );
+      expect(fs.readFileSync(agentPath, "utf-8")).toBe(
+        `${originalAgent}\nuser_setting = "keep"\n`,
+      );
+      const currentConfig = fs.readFileSync(configPath, "utf-8");
+      await init({ ...options });
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(currentConfig);
+      expect(fs.readFileSync(hooksPath, "utf-8")).toBe(currentHooks);
+      expect(fs.readFileSync(tomlPath, "utf-8")).toBe(currentToml);
+    },
+  );
+
   it("interactive init uses bundled templates without network or remote selection prompts", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -104,9 +192,9 @@ describe("init() integration", () => {
     await init({ codex: true, user: "alice" });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(inquirer.prompt).not.toHaveBeenCalled();
-    expect(
-      fs.existsSync(path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE)),
-    ).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE))).toBe(
+      true,
+    );
   });
 
   it("#1 creates expected directory structure with defaults", async () => {
@@ -1302,10 +1390,7 @@ describe("init() integration", () => {
     fs.mkdirSync(path.join(tmpDir, ".trellis", "spec", "backend"), {
       recursive: true,
     });
-    fs.writeFileSync(
-      path.join(tmpDir, "AGENTS.md"),
-      "Private convention text",
-    );
+    fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), "Private convention text");
     fs.writeFileSync(
       path.join(tmpDir, ".cursor", "rules", "backend.mdc"),
       "Cursor convention text",

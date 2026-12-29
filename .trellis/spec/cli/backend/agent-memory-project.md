@@ -189,3 +189,94 @@ runtime copies through disposable projects and real CLI subprocesses:
 Run the focused fixture under the actual Python 3.9 interpreter as well as the
 test wrapper. Existing v0.2-v0.4 regressions, whole-tree byte parity, Python
 lint, CLI lint/typecheck/build and the complete suite remain required.
+
+## Optional Feature Selection
+
+### 1. Scope / Trigger
+
+Applies to CLI initialization, reinitialization, joiner configuration, template
+collection and update. Bundling the runtime is not consent to automatic memory
+capture or Herdr activation. Preserve the existing project/worktree identity,
+store, session bindings and independently selected host adapters.
+
+### 2. Signatures
+
+```text
+trellis init [--memory | --no-memory] [--herdr-mcp | --no-herdr-mcp]
+```
+
+The platform-neutral record is `.trellis/optional-features.json`:
+
+```json
+{
+  "schema_version": 1,
+  "agent_memory": { "enabled": false },
+  "herdr_mcp": { "enabled": false }
+}
+```
+
+### 3. Contracts
+
+- Clean interactive init asks about AgentMemory first, default No. Ask about
+  Herdr MCP only after memory is enabled, also default No. Prompts and summaries
+  name the selected host and experimental or explicit-only limitations.
+- Clean noninteractive init and `-y` alone leave both features off. Herdr never
+  enables memory implicitly. Explicit contradictory choices fail before writes.
+- Preserve unknown selection-record fields and valid existing effective
+  decisions. Legacy generated `enabled: true` is not fresh human consent.
+  Conflicting legacy decisions require repair, not newest-file selection.
+- Update uses preservation semantics, not fresh-init defaults. Opt-out must not
+  delete identities, stores, sessions, recovery evidence or unrelated settings.
+- Apply automatic integration only to the selected supported host. Claude and
+  Copilot retain their independent named opt-ins; Antigravity stays explicit-only.
+- Disabled means no automatic capture, store creation, injection or owned MCP
+  connection. Static assets, upstream `trellis mem` transcript search and a
+  separately requested exact-scope manual operation remain available. An
+  explicit manual operation does not change the saved automatic-feature choice.
+- A project-local MCP entry is configuration, not observed tool availability or
+  verified Herdr connectivity. No global registration, external installation,
+  service startup or trust modification follows from these flags.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Positive and negative options for one feature | Reject without project writes |
+| Herdr requested while memory is off | Dependency error; no implicit memory enablement |
+| Missing neutral record on a clean project | Default both off; do not create a store |
+| Valid existing selection with no override | Preserve its effective state across init/update |
+| Unknown schema, malformed record or conflicting legacy decisions | Actionable error; preserve the original files |
+| Existing identity/store/session settings | Preserve them; a feature choice is not an identity reset |
+| Unrelated host, MCP server or user-managed setting | Leave unchanged |
+| Missing native prerequisites or caller binding | Report pending/unbound, not successful activation |
+
+### 5. Good / Base / Bad Cases
+
+- Good: enable memory for the selected host, decline Herdr, then update without
+  losing the decision, identity, store or unrelated configuration.
+- Base: initialize with `-y` and no feature flags; ordinary Trellis assets work
+  while both optional features remain off and no memory store is created.
+- Bad: accept Herdr by silently enabling memory, treat a generated enabled
+  adapter as a new human decision, or use update to reset a prior opt-out.
+
+### 6. Tests Required
+
+The focused init optional-feature suite must exercise prompt ordering/defaults,
+all flag conflicts before writes, non-TTY and `-y`, unknown-field retention,
+legacy import/conflicts, opt-in/opt-out, and identity/store/session preservation.
+Run real init, joiner, reinit, configurator/collector and update paths in isolated
+directories. Include malformed/schema/path failures, repeat-run idempotency,
+selected-host isolation and unchanged upstream workflow/transcript surfaces.
+
+Runtime/helper fixtures do not prove actual host loading, exact per-caller MCP
+identity or visible child notices. Keep those proof gates separate and leave
+the user's manual-acceptance cases unrun.
+
+### 7. Wrong vs Correct
+
+Wrong: `-y` enables every bundled integration, or `trellis update` recreates an
+enabled default over an existing opt-out.
+
+Correct: resolve the saved decision and explicit overrides once, apply it only
+to selected integrations, preserve private state and report runtime evidence
+separately from setup.

@@ -290,6 +290,7 @@ module._sync_directory(store.root)
     fs.copyFileSync(WRAPPER, wrapper);
     fs.writeFileSync(path.join(project, ".codex/agent-memory.json"), JSON.stringify({
       schema_version: 1,
+      enabled: true,
       project_id: "explicit-project",
       worktree_id: "explicit-worktree",
       store: ".agent-memory",

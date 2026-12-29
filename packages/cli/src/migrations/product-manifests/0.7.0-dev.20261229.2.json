@@ -1,0 +1,10 @@
+{
+  "distribution": "@huangyue12120/huangyue-trellis-plus",
+  "version": "0.7.0-dev.20261229.2",
+  "description": "Explicit memory opt-in, bounded runtime notices, and distribution help markers",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "Add default-off AgentMemory and conditional Herdr MCP init choices, preserve project-local selections and user configuration during updates, expose bounded runtime-status notices, and distinguish distribution additions and modifications in CLI help.",
+  "migrations": [],
+  "notes": "Development candidate only. MCP registration and tool discovery do not establish an authorized live binding or native backend availability. Actual host delivery and headless-child acceptance remain unverified; no external Herdr runtime is downloaded or started by init."
+}

@@ -21,6 +21,7 @@ import { compareVersions } from "../utils/compare-versions.js";
 import { getConfiguredPlatforms } from "../configurators/index.js";
 import { AI_TOOLS } from "../types/ai-tools.js";
 import { readReleaseState } from "../utils/release-state.js";
+import { configureDistributionHelp } from "./help-provenance.js";
 
 // Re-export for backwards compatibility (consumers should prefer constants/version.js)
 export { VERSION, PACKAGE_NAME };
@@ -112,6 +113,10 @@ program
     "--with-statusline",
     "Install the Trellis statusLine for Claude Code (off by default)",
   )
+  .option("--memory", "Enable the optional AgentMemory runtime")
+  .option("--no-memory", "Disable the optional AgentMemory runtime")
+  .option("--herdr-mcp", "Enable the optional Herdr MCP integration")
+  .option("--no-herdr-mcp", "Disable the optional Herdr MCP integration")
   .option("-y, --yes", "Skip prompts and use defaults")
   .option(
     "-u, --user <name>",
@@ -144,6 +149,30 @@ program
   )
   .action(async (options: Record<string, unknown>) => {
     try {
+      // Commander merges `--memory`/`--no-memory` into one property and also
+      // materializes absent negatable options as `false`. Preserve the raw
+      // argv provenance so init can distinguish omission, explicit disable,
+      // and contradictory flags.
+      const argv = process.argv.slice(2);
+      const hasFlag = (flag: string): boolean => argv.includes(flag);
+      const memory = hasFlag("--memory");
+      const noMemory = hasFlag("--no-memory");
+      const herdrMcp = hasFlag("--herdr-mcp");
+      const noHerdrMcp = hasFlag("--no-herdr-mcp");
+      if (memory || noMemory) {
+        options.memory = memory ? true : undefined;
+        options.noMemory = noMemory ? true : undefined;
+      } else {
+        delete options.memory;
+        delete options.noMemory;
+      }
+      if (herdrMcp || noHerdrMcp) {
+        options.herdrMcp = herdrMcp ? true : undefined;
+        options.noHerdrMcp = noHerdrMcp ? true : undefined;
+      } else {
+        delete options.herdrMcp;
+        delete options.noHerdrMcp;
+      }
       // Deprecated alias: --windsurf → --devin (Windsurf was renamed to Devin).
       if (options.windsurf) {
         console.log(
@@ -471,5 +500,6 @@ program
   });
 
 registerChannelCommand(program);
+configureDistributionHelp(program);
 
 program.parse();

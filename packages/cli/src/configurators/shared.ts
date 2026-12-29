@@ -19,6 +19,9 @@ export interface PlatformConfigureOptions {
    * `configureClaude` in `claude.ts`.
    */
   withStatusline?: boolean;
+  /** Project-local optional AgentMemory/Herdr feature selection. */
+  agentMemoryEnabled?: boolean;
+  herdrMcpEnabled?: boolean;
 }
 
 /**

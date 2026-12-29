@@ -41,8 +41,9 @@ def _build_transport(args: argparse.Namespace) -> Any:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--store", required=True, help="local MemoryStore directory")
-    parser.add_argument("--scope", required=True, help="JSON file containing all six scope fields")
+    parser.add_argument("--project-root", help="project root for an unbound project-level registration")
+    parser.add_argument("--store", help="local MemoryStore directory")
+    parser.add_argument("--scope", help="JSON file containing all six scope fields")
     parser.add_argument(
         "--transport",
         choices=("disabled", "fake", "native"),
@@ -63,10 +64,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        scope = EventScope.from_mapping(_load_json_object(args.scope, "scope"))
-        adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
+        if bool(args.store) != bool(args.scope):
+            parser.error("--store and --scope must be supplied together")
+        if not args.store and not args.scope and not args.project_root:
+            parser.error("provide --project-root for an unbound registration, or --store and --scope")
+        adapter = None
+        if args.store and args.scope:
+            scope = EventScope.from_mapping(_load_json_object(args.scope, "scope"))
+            adapter = CodexTrellisAdapter(MemoryStore(args.store), scope)
         transport = _build_transport(args)
-        return run_stdio(adapter, transport=transport, evidence_dir=args.evidence_dir)
+        return run_stdio(
+            adapter,
+            transport=transport,
+            evidence_dir=args.evidence_dir,
+            project_root=args.project_root,
+        )
     except (StoreError, OSError, ValueError, TypeError, ImportError) as error:
         print(
             f"agent-memory: Herdr MCP startup failed ({HERDR_ADAPTER_VERSION}): {error}",

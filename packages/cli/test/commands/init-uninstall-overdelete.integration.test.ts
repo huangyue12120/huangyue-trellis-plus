@@ -209,7 +209,7 @@ describe("init + uninstall: manifest accuracy + homedir guard", () => {
   ])("#R1.8 repeated init --$mode retains ownership through update and uninstall", async ({ options }) => {
     const agentsPath = path.join(tmpDir, "AGENTS.md");
     fs.writeFileSync(agentsPath, agentsMdContent);
-    await init({ yes: true, codex: true, force: true });
+    await init({ yes: true, codex: true, force: true, memory: true });
     const originalHashes = loadHashes(tmpDir);
     expect(originalHashes).toHaveProperty(".codex/hooks/agent-memory.py");
     expect(originalHashes).not.toHaveProperty("AGENTS.md");
@@ -283,7 +283,7 @@ describe("init + uninstall: manifest accuracy + homedir guard", () => {
   });
 
   it("ordinary init after uninstall restores missing runtime scripts", async () => {
-    await init({ yes: true, codex: true, force: true, user: "alice" });
+    await init({ yes: true, codex: true, force: true, user: "alice", memory: true });
     const memoryRuntime = path.join(
       tmpDir,
       ".trellis/scripts/agent_memory/__init__.py",

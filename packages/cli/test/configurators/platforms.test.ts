@@ -46,6 +46,7 @@ import {
   setResolvedPythonCommand,
   resetResolvedPythonCommand,
 } from "../../src/configurators/shared.js";
+import { saveOptionalFeatures } from "../../src/utils/optional-features.js";
 
 const BUNDLED_SKILL_NAMES = [
   "trellis-channel",
@@ -73,23 +74,32 @@ function readConfiguredFile(root: string, relativePath: string): string {
   return fs.readFileSync(path.join(root, ...relativePath.split("/")), "utf-8");
 }
 
-function expectConfiguredTemplate(root: string, relativePath: string, expected: string): void {
+function expectConfiguredTemplate(
+  root: string,
+  relativePath: string,
+  expected: string,
+): void {
   const content = readConfiguredFile(root, relativePath);
   if (relativePath !== ".codex/agent-memory.json") {
     expect(content).toBe(expected);
     return;
   }
   const configured = JSON.parse(content) as Record<string, unknown>;
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const uuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   expect(configured.project_id).toMatch(uuid);
   expect(configured.worktree_id).toMatch(uuid);
   expect(configured.project_id).not.toBe(configured.worktree_id);
-  expect({ ...configured, project_id: "", worktree_id: "" }).toEqual(JSON.parse(expected));
+  expect({ ...configured, project_id: "", worktree_id: "" }).toEqual(
+    JSON.parse(expected),
+  );
 }
 
 function isConfigureOnlyPath(platform: string, relativePath: string): boolean {
-  return CONFIGURE_ONLY_PATHS.has(relativePath) ||
-    (platform === "codex" && relativePath === ".gitignore");
+  return (
+    CONFIGURE_ONLY_PATHS.has(relativePath) ||
+    (platform === "codex" && relativePath === ".gitignore")
+  );
 }
 
 // =============================================================================
@@ -129,13 +139,14 @@ const CONFIGURE_ONLY_PATHS = new Set([".claude/hooks/statusline.py"]);
  * `Map<path, content>` cannot express an empty directory, so each one is
  * named here against the platform that needs it.
  */
-const CONFIGURE_ONLY_EMPTY_DIRS: Partial<Record<(typeof PLATFORM_IDS)[number], string[]>> =
-  {
-    // Trellis ships no Codex-specific skills (they all land in
-    // `.agents/skills/`, which Codex reads too). The directory is still
-    // created so users have the conventional place for their own.
-    codex: [".codex/skills"],
-  };
+const CONFIGURE_ONLY_EMPTY_DIRS: Partial<
+  Record<(typeof PLATFORM_IDS)[number], string[]>
+> = {
+  // Trellis ships no Codex-specific skills (they all land in
+  // `.agents/skills/`, which Codex reads too). The directory is still
+  // created so users have the conventional place for their own.
+  codex: [".codex/skills"],
+};
 
 /** Every file under `root`, as POSIX paths relative to `root`. */
 function walkFiles(root: string, rel = ""): string[] {
@@ -217,7 +228,10 @@ describe("getConfiguredPlatforms", () => {
     });
     expect(getConfiguredPlatforms(tmpDir).has("devin")).toBe(false);
 
-    fs.writeFileSync(path.join(workflowsDir, "trellis-continue.md"), "# Trellis");
+    fs.writeFileSync(
+      path.join(workflowsDir, "trellis-continue.md"),
+      "# Trellis",
+    );
     const result = getConfiguredPlatforms(tmpDir);
     expect(result.has("devin")).toBe(true);
   });
@@ -293,7 +307,7 @@ describe("configurePlatform", () => {
       );
       try {
         await configurePlatform(id, platformDir);
-        const templates = collectPlatformTemplates(id);
+        const templates = collectPlatformTemplates(id, platformDir);
         expect(
           templates,
           `${id} should expose template tracking`,
@@ -301,7 +315,6 @@ describe("configurePlatform", () => {
         if (!templates) {
           throw new Error(`${id} did not expose template tracking`);
         }
-
         for (const [relativePath, expectedContent] of templates) {
           const targetPath = path.join(platformDir, ...relativePath.split("/"));
           expect(
@@ -326,7 +339,7 @@ describe("configurePlatform", () => {
       );
       try {
         await configurePlatform(id, platformDir);
-        const templates = collectPlatformTemplates(id);
+        const templates = collectPlatformTemplates(id, platformDir);
         if (!templates) {
           throw new Error(`${id} did not expose template tracking`);
         }
@@ -375,7 +388,7 @@ describe("configurePlatform", () => {
         );
         try {
           await configurePlatform(id, platformDir);
-          const templates = collectPlatformTemplates(id);
+          const templates = collectPlatformTemplates(id, platformDir);
           if (!templates) {
             throw new Error(`${id} did not expose template tracking`);
           }
@@ -394,7 +407,11 @@ describe("configurePlatform", () => {
               onDisk.includes(relativePath),
               `${id} should write ${relativePath}`,
             ).toBe(true);
-            expectConfiguredTemplate(platformDir, relativePath, expectedContent);
+            expectConfiguredTemplate(
+              platformDir,
+              relativePath,
+              expectedContent,
+            );
           }
         } finally {
           fs.rmSync(platformDir, { recursive: true, force: true });
@@ -402,6 +419,36 @@ describe("configurePlatform", () => {
       }
     } finally {
       resetResolvedPythonCommand();
+    }
+  });
+
+  it("keeps Codex AgentMemory hooks byte-identical when explicitly enabled", async () => {
+    const platformDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "trellis-codex-memory-opt-in-"),
+    );
+    try {
+      saveOptionalFeatures(platformDir, {
+        agentMemory: true,
+        herdrMcp: false,
+      });
+      await configurePlatform("codex", platformDir, {
+        agentMemoryEnabled: true,
+        herdrMcpEnabled: false,
+      });
+
+      const templates = collectPlatformTemplates("codex", platformDir);
+      expect(templates).toBeInstanceOf(Map);
+      if (!templates) throw new Error("codex did not expose template tracking");
+      for (const [relativePath, expectedContent] of templates) {
+        expectConfiguredTemplate(platformDir, relativePath, expectedContent);
+      }
+
+      const hooks = JSON.parse(
+        readConfiguredFile(platformDir, ".codex/hooks.json"),
+      ) as { hooks: Record<string, unknown[]> };
+      expect(hooks.hooks.SessionStart).toHaveLength(1);
+    } finally {
+      fs.rmSync(platformDir, { recursive: true, force: true });
     }
   });
 
@@ -938,7 +985,9 @@ describe("configurePlatform", () => {
       fs.mkdirSync(path.join(emptyDir, ".snow"), { recursive: true });
       fs.writeFileSync(path.join(emptyDir, ".snow", "settings.json"), "{}");
       expect(getConfiguredPlatforms(emptyDir).has("snow")).toBe(false);
-      fs.mkdirSync(path.join(emptyDir, ".snow", "commands"), { recursive: true });
+      fs.mkdirSync(path.join(emptyDir, ".snow", "commands"), {
+        recursive: true,
+      });
       expect(getConfiguredPlatforms(emptyDir).has("snow")).toBe(false);
       fs.mkdirSync(path.join(emptyDir, ".snow", "agents"), { recursive: true });
       expect(getConfiguredPlatforms(emptyDir).has("snow")).toBe(false);
@@ -1684,11 +1733,22 @@ describe("configurePlatform", () => {
   });
 
   it("collectPlatformTemplates('codex') resolves placeholders in hooks.json", () => {
-    const templates = collectPlatformTemplates("codex");
-    expect(templates).toBeInstanceOf(Map);
-    expect(templates?.get(".codex/hooks.json")).toBe(
-      resolvePlaceholders(getCodexHooksConfig()),
+    const platformDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "trellis-codex-hooks-"),
     );
+    try {
+      saveOptionalFeatures(platformDir, {
+        agentMemory: true,
+        herdrMcp: false,
+      });
+      const templates = collectPlatformTemplates("codex", platformDir);
+      expect(templates).toBeInstanceOf(Map);
+      expect(templates?.get(".codex/hooks.json")).toBe(
+        resolvePlaceholders(getCodexHooksConfig()),
+      );
+    } finally {
+      fs.rmSync(platformDir, { recursive: true, force: true });
+    }
   });
 
   it("codex hooks.json template keeps PYTHON_CMD placeholder", () => {

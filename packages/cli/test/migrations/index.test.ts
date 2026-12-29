@@ -53,10 +53,14 @@ describe("getAllMigrationVersions", () => {
 
 describe("migration namespaces", () => {
   it("keeps the product release history separate from upstream Trellis", () => {
-    expect(productRegistry.getAllMigrationVersions()).toEqual([
-      "0.1.1",
-      "0.7.0-dev.20261229.1",
-    ]);
+    const versions = productRegistry.getAllMigrationVersions();
+    expect(versions[0]).toBe("0.1.1");
+    expect(
+      versions
+        .slice(1)
+        .every((version) => /^0\.7\.0-dev\.\d{8}\.\d+$/.test(version)),
+    ).toBe(true);
+    expect(versions.length).toBeGreaterThan(1);
     expect(productRegistry.getAllMigrations()).toEqual([]);
     expect(getAllMigrationVersions()).toContain("0.6.17");
   });

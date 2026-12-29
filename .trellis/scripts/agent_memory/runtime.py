@@ -16,6 +16,7 @@ from .adapters import HOOK_KINDS, CodexTrellisAdapter
 from .store import EventScope, MemoryStore, StoreError
 from .diagnostics import HookDiagnostic, diagnostic_summary, identity_hash
 from .governance import collection_policy, govern_hook
+from .runtime_notices import NoticeStatus, observe_notice
 
 
 def read_document(path: Path) -> dict[str, Any]:
@@ -48,7 +49,7 @@ class HookSettings:
         config = read_document(root / ".codex" / "agent-memory.json")
         if config.get("schema_version") != 1:
             raise StoreError("unsupported agent-memory configuration schema")
-        enabled = config.get("enabled", True)
+        enabled = config.get("enabled", False)
         budget = config.get("max_chars", 6000)
         sessions = config.get("sessions", {})
         if type(enabled) is not bool or type(budget) is not int or budget < 256:
@@ -129,6 +130,122 @@ def _diagnostic_runtime_hash() -> str:
         return "unknown"
 
 
+def _explicit_notice_value(envelope: dict[str, Any], keys: tuple[str, ...], allowed: set[str]) -> str | None:
+    for key in keys:
+        value = envelope.get(key)
+        if isinstance(value, str) and value in allowed:
+            return value
+    return None
+
+
+def _notice_origin(envelope: dict[str, Any]) -> str:
+    return _explicit_notice_value(
+        envelope,
+        ("origin", "launch_origin", "agent_origin"),
+        {"herdr", "host", "unknown"},
+    ) or "unknown"
+
+
+def _notice_status(
+    settings: HookSettings,
+    envelope: dict[str, Any],
+    *,
+    binding: str | None = None,
+) -> NoticeStatus:
+    explicit_mcp = _explicit_notice_value(
+        envelope,
+        ("mcp_state", "herdr_mcp_state"),
+        {"disabled", "configured-unverified", "discovered", "operation-observed", "failed", "unbound"},
+    )
+    explicit_backend = _explicit_notice_value(
+        envelope,
+        ("backend_state", "herdr_backend"),
+        {"disabled", "not-configured", "unavailable", "fake", "native-experimental"},
+    )
+    explicit_binding = _explicit_notice_value(
+        envelope,
+        ("binding_state", "notice_binding"),
+        {"confirmed", "missing", "stale", "conflict"},
+    )
+    herdr_enabled = False
+    try:
+        optional = read_document(settings.root / ".trellis" / "optional-features.json")
+        herdr = optional.get("herdr_mcp")
+        herdr_enabled = isinstance(herdr, dict) and herdr.get("enabled") is True
+    except (OSError, ValueError, StoreError):
+        herdr_enabled = False
+    if not settings.enabled:
+        mcp = explicit_mcp or "disabled"
+        backend = explicit_backend or "disabled"
+    elif herdr_enabled:
+        mcp = explicit_mcp or "configured-unverified"
+        backend = explicit_backend or "unavailable"
+    else:
+        mcp = explicit_mcp or "disabled"
+        backend = explicit_backend or "disabled"
+    return NoticeStatus(
+        envelope.get("agent_id") or envelope.get("session_id") or "unknown",
+        origin=_notice_origin(envelope),
+        mcp=mcp,
+        backend=backend,
+        binding=explicit_binding or binding or "missing",
+    )
+
+
+def _startup_notice(
+    settings: HookSettings,
+    envelope: dict[str, Any],
+    *,
+    binding: str | None = None,
+    scope: EventScope | None = None,
+) -> tuple[str | None, dict[str, Any]]:
+    status = _notice_status(settings, envelope, binding=binding)
+    session_id = envelope.get("session_id")
+    run_id = envelope.get("run_id")
+    if scope is not None:
+        session_id = scope.session_id
+        run_id = scope.run_id
+    observation = observe_notice(
+        settings.root,
+        status,
+        project_id=settings.project_id if scope is None else scope.project_id,
+        worktree_id=settings.worktree_id if scope is None else scope.worktree_id,
+        session_id=session_id,
+        run_id=run_id,
+        occurrence_id=envelope.get("occurrence_id"),
+        event_id=envelope.get("event_id"),
+        turn_id=envelope.get("turn_id"),
+    )
+    return (
+        observation.notice if observation.emitted else None,
+        {
+            "emitted": observation.emitted,
+            "reason": observation.reason,
+            "dedupe_quality": observation.dedupe_quality,
+        },
+    )
+
+
+def _merge_startup_notice(
+    result: dict[str, Any],
+    event_name: str,
+    notice: str | None,
+) -> dict[str, Any]:
+    if notice is None:
+        return result
+    output = result.setdefault("hookSpecificOutput", {})
+    if not isinstance(output, dict):
+        output = {"hookEventName": event_name}
+        result["hookSpecificOutput"] = output
+    output["hookEventName"] = event_name
+    existing = output.get("additionalContext")
+    if isinstance(existing, str) and existing.strip():
+        output["additionalContext"] = f"{notice}\n\n{existing}"
+    else:
+        output["additionalContext"] = notice
+    return result
+
+
 def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str, Any]:
     try:
         release_state = json.loads((settings.root / ".trellis" / ".release-state.json").read_text(encoding="utf-8"))
@@ -138,6 +255,12 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
         return {}
     if os.environ.get("TRELLIS_HOOKS") == "0" or os.environ.get("TRELLIS_DISABLE_HOOKS") == "1":
         return {}
+    event_name = envelope.get("hook_event_name")
+    if not settings.enabled:
+        if event_name not in {"SessionStart", "SubagentStart"}:
+            return {}
+        notice, _ = _startup_notice(settings, envelope, binding="missing")
+        return _merge_startup_notice({}, str(event_name), notice)
     diagnostic = HookDiagnostic(settings.store, envelope)
     diagnostic.metadata.update({
         "runtime_hash": _diagnostic_runtime_hash(),
@@ -145,9 +268,6 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
         "worktree_hash": identity_hash(settings.worktree_id),
         "timing_boundary": "automatic_hook_only",
     })
-    if not settings.enabled:
-        diagnostic.mark("disabled")
-        return {}
     try:
         diagnostic.mark("store_initializing")
         event_name = envelope.get("hook_event_name")
@@ -157,6 +277,16 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
         with store.transaction():
             diagnostic.mark("lock_acquired")
             capture = _automatic_hook(settings, envelope, store, diagnostic)
+        startup_notice: str | None = None
+        notice_meta: dict[str, Any] = {}
+        if capture.name in {"SessionStart", "SubagentStart"}:
+            startup_notice, notice_meta = _startup_notice(
+                settings,
+                envelope,
+                binding="confirmed" if capture.task_dir is not None else "missing",
+                scope=capture.adapter.scope,
+            )
+            diagnostic.metadata.update({"runtime_notice": notice_meta})
         if capture.name == "SessionEnd":
             diagnostic.mark("derived_work_deferred", durable=True,
                             cursor=capture.receipt.event.store_sequence,
@@ -180,6 +310,8 @@ def automatic_hook(settings: HookSettings, envelope: dict[str, Any]) -> dict[str
                         f"Memory recovery unknown; task={capture.task_id}; durable event={capture.receipt.event.event_id}; checkpoint lag. Authority unknown; capture may be ambiguous."}}
             else:
                 result = {}
+        if capture.name in {"SessionStart", "SubagentStart"}:
+            result = _merge_startup_notice(result, capture.name, startup_notice)
         context = result.get("hookSpecificOutput", {}).get("additionalContext")
         if isinstance(context, str):
             diagnostic.metadata.update({

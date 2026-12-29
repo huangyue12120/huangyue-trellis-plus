@@ -19,7 +19,7 @@ def run() -> None:
         (task / "prd.md").write_text("Synthetic SessionEnd deadline task")
         (root / ".codex").mkdir()
         (root / ".codex/agent-memory.json").write_text(json.dumps({
-            "schema_version": 1, "project_id": "p", "worktree_id": "w",
+            "schema_version": 1, "project_id": "p", "worktree_id": "w", "enabled": True,
             "sessions": {"s": {"task_path": ".trellis/tasks/test"}},
         }))
         store = MemoryStore(root / ".agent-memory")

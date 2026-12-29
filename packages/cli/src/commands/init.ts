@@ -18,6 +18,7 @@ import {
   getPythonCommandForPlatform,
   setResolvedPythonCommand,
 } from "../configurators/shared.js";
+import { configureCodexOptionalFeatures } from "../configurators/codex.js";
 import { AI_TOOLS, type CliFlag } from "../types/ai-tools.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import { VERSION } from "../constants/version.js";
@@ -71,6 +72,11 @@ import {
 import { setupProxy, maskProxyUrl } from "../utils/proxy.js";
 import { toPosix } from "../utils/posix.js";
 import { updateHashes } from "../utils/template-hash.js";
+import {
+  resolveOptionalFeatures,
+  saveOptionalFeatures,
+  type OptionalFeaturesSelection,
+} from "../utils/optional-features.js";
 
 const MIN_PYTHON_MAJOR = 3;
 const MIN_PYTHON_MINOR = 9;
@@ -958,6 +964,12 @@ async function handleReinit(
     .map((id) => AI_TOOLS[id].name)
     .join(", ");
 
+  const explicitFeatureSelection =
+    options.memory !== undefined ||
+    options.noMemory !== undefined ||
+    options.herdrMcp !== undefined ||
+    options.noHerdrMcp !== undefined;
+
   // Determine explicit platform flags
   const explicitTools = TOOLS.filter(
     (t) => options[t.key as keyof InitOptions],
@@ -1064,12 +1076,14 @@ async function handleReinit(
             try {
               await configurePlatform(platformId, cwd, {
                 withStatusline: options.withStatusline,
+                agentMemoryEnabled: options.optionalFeatures?.agentMemory,
+                herdrMcpEnabled: options.optionalFeatures?.herdrMcp,
               });
             } finally {
               setWriteMode(previousWriteMode);
             }
 
-            if (platformId === "codex") {
+            if (platformId === "codex" && !explicitFeatureSelection) {
               const templates = collectPlatformTemplates(platformId);
               const hookTemplate = templates?.get(".codex/hooks.json");
               const hookPath = path.join(cwd, ".codex/hooks.json");
@@ -1126,6 +1140,8 @@ async function handleReinit(
             );
             await configurePlatform(platformId, cwd, {
               withStatusline: options.withStatusline,
+              agentMemoryEnabled: options.optionalFeatures?.agentMemory,
+              herdrMcpEnabled: options.optionalFeatures?.herdrMcp,
             });
             if (platformId === "claude-code" && options.withStatusline) {
               console.log(
@@ -1274,6 +1290,11 @@ interface InitOptions {
   monorepo?: boolean;
   /** Claude Code only: install the opt-in Trellis statusLine (--with-statusline) */
   withStatusline?: boolean;
+  memory?: boolean;
+  noMemory?: boolean;
+  herdrMcp?: boolean;
+  noHerdrMcp?: boolean;
+  optionalFeatures?: OptionalFeaturesSelection;
   workflow?: string;
   workflowSource?: string;
 }
@@ -1331,6 +1352,29 @@ function writeMonorepoConfig(cwd: string, packages: DetectedPackage[]): void {
   );
 }
 
+function persistOptionalFeatures(
+  cwd: string,
+  selection: OptionalFeaturesSelection | undefined,
+): void {
+  if (!selection) return;
+
+  saveOptionalFeatures(cwd, selection);
+  const memoryState = selection.agentMemory
+    ? "enabled (bundled runtime and project configuration selected)"
+    : "disabled (bundled runtime files may exist, activation is off)";
+  const herdrState = selection.herdrMcp
+    ? "enabled (project-local registration configured; external Herdr is not downloaded or started)"
+    : "disabled";
+  console.log(chalk.gray("Optional features:"));
+  console.log(chalk.gray(`  AgentMemory: ${memoryState}`));
+  console.log(chalk.gray(`  Herdr MCP: ${herdrState}`));
+  console.log(
+    chalk.gray(
+      "  Host loading, session binding, backend availability, and live runtime use remain unverified until observed in the selected host.",
+    ),
+  );
+}
+
 interface InitAnswers {
   tools: string[];
   template?: string;
@@ -1355,6 +1399,22 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   const cwd = process.cwd();
+
+  options.optionalFeatures = await resolveOptionalFeatures(
+    cwd,
+    options,
+    async (question, defaultValue) =>
+      (
+        await inquirer.prompt<{ answer: boolean }>([
+          {
+            type: "confirm",
+            name: "answer",
+            message: question,
+            default: defaultValue,
+          },
+        ])
+      ).answer,
+  );
 
   requireCompatibleDistributionForInit(cwd);
   if (options.template && !options.registry) {
@@ -1432,6 +1492,24 @@ export async function init(options: InitOptions): Promise<void> {
 
   const { command: pythonCmd } = resolveSupportedPython();
 
+  if (
+    !isFirstInit &&
+    options.optionalFeatures &&
+    (options.memory !== undefined ||
+      options.noMemory !== undefined ||
+      options.herdrMcp !== undefined ||
+      options.noHerdrMcp !== undefined) &&
+    getConfiguredPlatforms(cwd).has("codex")
+  ) {
+    const featureWrites = startRecordingWrites(cwd);
+    try {
+      await configureCodexOptionalFeatures(cwd, options.optionalFeatures);
+    } finally {
+      stopRecordingWrites();
+    }
+    initializeHashes(cwd, { trackedPaths: featureWrites, merge: true });
+  }
+
   // ==========================================================================
   // Re-init fast path: skip full flow when .trellis/ already exists
   // ==========================================================================
@@ -1458,7 +1536,10 @@ export async function init(options: InitOptions): Promise<void> {
       developerName,
       pythonCmd,
     );
-    if (reinitDone) return;
+    if (reinitDone) {
+      persistOptionalFeatures(cwd, options.optionalFeatures);
+      return;
+    }
     // reinitDone === false means user chose "full re-initialize" → fall through
   }
 
@@ -2015,6 +2096,8 @@ export async function init(options: InitOptions): Promise<void> {
   // Create Workflow Structure
   // ==========================================================================
 
+  persistOptionalFeatures(cwd, options.optionalFeatures);
+
   // Record every successful write from here through createRootFiles. The
   // captured set is the source of truth for `.template-hashes.json`'s
   // platform/root entries — replacing the previous "walk every managed dir"
@@ -2052,6 +2135,8 @@ export async function init(options: InitOptions): Promise<void> {
         );
         await configurePlatform(platformId, cwd, {
           withStatusline: options.withStatusline,
+          agentMemoryEnabled: options.optionalFeatures?.agentMemory,
+          herdrMcpEnabled: options.optionalFeatures?.herdrMcp,
         });
         if (platformId === "claude-code" && options.withStatusline) {
           console.log(

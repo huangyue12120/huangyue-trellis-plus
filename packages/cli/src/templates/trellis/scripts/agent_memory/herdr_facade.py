@@ -14,12 +14,13 @@ import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, IO, Mapping
+from typing import Any, IO, Mapping, Protocol
 
 from .adapters import CodexTrellisAdapter
 from .contracts import SourceRef
 from .store import EventScope, MemoryEvent, StoreError
 from .herdr_transport import HerdrTransport, TransportError
+from .runtime_notices import NoticeStatus, observe_notice
 
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
@@ -80,6 +81,7 @@ class HerdrAdapterError(RuntimeError):
         retryable: bool = False,
         scope: EventScope | None = None,
         evidence: Mapping[str, Any] | None = None,
+        runtime_notice: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -87,6 +89,7 @@ class HerdrAdapterError(RuntimeError):
         self.retryable = retryable
         self.scope = scope
         self.evidence = dict(evidence or {})
+        self.runtime_notice = dict(runtime_notice or {})
 
     def to_record(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -98,6 +101,8 @@ class HerdrAdapterError(RuntimeError):
             result["scope"] = self.scope.as_dict()
         if self.evidence:
             result["evidence"] = _bounded(self.evidence)
+        if self.runtime_notice:
+            result["runtime_notice"] = _bounded(self.runtime_notice)
         return result
 
 
@@ -319,6 +324,7 @@ class HerdrFacade:
         evidence_dir: Path | str | None = None,
         max_evidence_bytes: int = MAX_EVIDENCE_BYTES,
         target_bindings: Mapping[str, str] | None = None,
+        project_root: Path | str | None = None,
     ) -> None:
         if not isinstance(adapter, CodexTrellisAdapter):
             raise TypeError("adapter must be a CodexTrellisAdapter")
@@ -330,6 +336,7 @@ class HerdrFacade:
         self.evidence_dir = Path(evidence_dir) if evidence_dir is not None else adapter.store.root / "herdr-evidence"
         self.max_evidence_bytes = max_evidence_bytes
         self.target_bindings = self._normalize_target_bindings(target_bindings)
+        self.project_root = Path(project_root).resolve() if project_root is not None else Path.cwd().resolve()
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
@@ -632,14 +639,19 @@ class HerdrFacade:
                 message = stored_error.get("message")
                 if isinstance(code, str) and isinstance(message, str):
                     evidence = stored_error.get("evidence")
+                    runtime_notice = self._replayed_runtime_notice(stored_error.get("runtime_notice"))
                     raise HerdrAdapterError(
                         code,
                         message,
                         retryable=bool(stored_error.get("retryable", False)),
                         scope=request.scope,
                         evidence=evidence if isinstance(evidence, Mapping) else {"event_id": final_event.event_id},
+                        runtime_notice=runtime_notice if isinstance(runtime_notice, Mapping) else None,
                     )
             replay = json.loads(_json(dict(response)))
+            runtime_notice = self._replayed_runtime_notice(replay.get("runtime_notice"))
+            if runtime_notice is not None:
+                replay["runtime_notice"] = runtime_notice
             self._add_receipt_evidence(replay, final_event)
             return replay
         if pending_event is not None and pending_marker is not None:
@@ -654,6 +666,15 @@ class HerdrFacade:
                 },
             )
         return None
+
+    @staticmethod
+    def _replayed_runtime_notice(value: Any) -> dict[str, Any] | None:
+        if not isinstance(value, Mapping):
+            return None
+        notice = dict(value)
+        notice["emitted"] = False
+        notice["reason"] = "duplicate-replay"
+        return notice
 
     @staticmethod
     def _storage_key(tool: str, key: str) -> str:
@@ -843,6 +864,7 @@ class HerdrFacade:
                 retryable=True,
                 scope=request.scope,
                 evidence=response.get("evidence") if isinstance(response, Mapping) else None,
+                runtime_notice=response.get("runtime_notice") if isinstance(response, Mapping) and isinstance(response.get("runtime_notice"), Mapping) else None,
             )
         params = self._native_params(request)
         try:
@@ -870,6 +892,7 @@ class HerdrFacade:
                 retryable=bool(getattr(error, "retryable", False)),
                 scope=request.scope,
                 evidence=persisted.get("evidence") if isinstance(persisted, Mapping) else None,
+                runtime_notice=persisted.get("runtime_notice") if isinstance(persisted, Mapping) and isinstance(persisted.get("runtime_notice"), Mapping) else None,
             ) from error
         except Exception as error:
             code = str(getattr(error, "code", "transport_failure"))
@@ -890,6 +913,7 @@ class HerdrFacade:
                 retryable=retryable,
                 scope=request.scope,
                 evidence=persisted.get("evidence") if isinstance(persisted, Mapping) else None,
+                runtime_notice=persisted.get("runtime_notice") if isinstance(persisted, Mapping) and isinstance(persisted.get("runtime_notice"), Mapping) else None,
             ) from error
         try:
             observation = self._normalize_transport_response(request, response)
@@ -909,6 +933,7 @@ class HerdrFacade:
                 retryable=error.retryable,
                 scope=request.scope,
                 evidence=persisted.get("evidence") if isinstance(persisted, Mapping) else error.evidence,
+                runtime_notice=persisted.get("runtime_notice") if isinstance(persisted, Mapping) and isinstance(persisted.get("runtime_notice"), Mapping) else None,
             ) from error
         kind = {
             "spawn_agent": "lifecycle",
@@ -1239,8 +1264,19 @@ class HerdrFacade:
                 "task acceptance, user approval, and memory promotion are unchanged",
             ],
         }
+        runtime_notice = self._runtime_notice(
+            request,
+            observation=bounded_observation,
+            error_record=error_record,
+        )
+        if runtime_notice is not None:
+            response["runtime_notice"] = runtime_notice
+            response["evidence"]["runtime_notice"] = runtime_notice
         if error_record is not None:
-            response["error"] = _bounded(error_record)
+            bounded_error = dict(error_record)
+            if runtime_notice is not None:
+                bounded_error["runtime_notice"] = runtime_notice
+            response["error"] = _bounded(bounded_error)
         if request.binding_status == "unassigned":
             response["warnings"].append("scope contains an unassigned task, agent, or run binding")
         marker_record = {
@@ -1265,6 +1301,8 @@ class HerdrFacade:
             "schema_digest": schema_digest,
             "transport_outcome": "unknown" if bounded_observation.get("status") == "unknown" else "success",
         }
+        if runtime_notice is not None:
+            payload["runtime_notice"] = runtime_notice
         if marker:
             payload["_herdr"] = marker_record
         else:
@@ -1298,6 +1336,55 @@ class HerdrFacade:
         if receipt is not None:
             self._add_receipt_evidence(response, receipt.event)
         return response
+
+    def _runtime_notice(
+        self,
+        request: _Request,
+        *,
+        observation: Mapping[str, Any],
+        error_record: Mapping[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        if request.tool != "spawn_agent" and error_record is None:
+            return None
+        child = observation.get("agent") if isinstance(observation, Mapping) else None
+        child_id = None
+        if isinstance(child, Mapping):
+            for key in ("agent_id", "name", "pane_id"):
+                if isinstance(child.get(key), str) and child[key].strip():
+                    child_id = child[key]
+                    break
+        child_id = child_id or request.arguments.get("pane_id") or request.scope.agent_id
+        if self.transport is None:
+            mcp, backend = "unbound", "unavailable"
+        else:
+            mode = self.support_mode
+            if mode.startswith("fake"):
+                mcp, backend = "configured-unverified", "fake"
+            elif mode == "native-experimental":
+                mcp, backend = "configured-unverified", "native-experimental"
+            else:
+                mcp, backend = "configured-unverified", "unavailable"
+        notice = observe_notice(
+            self.project_root,
+            NoticeStatus(
+                child_id,
+                origin="herdr",
+                mcp=mcp,
+                backend=backend,
+                binding="missing",
+            ),
+            project_id=request.scope.project_id,
+            worktree_id=request.scope.worktree_id,
+            session_id=request.scope.session_id,
+            run_id=request.scope.run_id,
+            occurrence_id=request.correlation_id,
+        )
+        return {
+            "text": notice.notice,
+            "emitted": notice.emitted,
+            "reason": notice.reason,
+            "dedupe_quality": notice.dedupe_quality,
+        }
 
     @staticmethod
     def _add_receipt_evidence(response: dict[str, Any], event: MemoryEvent) -> None:
@@ -1356,10 +1443,44 @@ class HerdrFacade:
         return "unknown"
 
 
+class _UnboundFacade:
+    """Protocol-only project registration before a six-field binding exists."""
+
+    def list_tools(self) -> dict[str, Any]:
+        return {"tools": tool_definitions()}
+
+    def call(self, tool: str, arguments: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        del arguments
+        return {
+            "ok": False,
+            "tool": tool,
+            "scope": {field: "__unassigned__" for field in SCOPE_FIELDS},
+            "binding": "missing",
+            "observation": {"status": "unbound"},
+            "error": {
+                "code": "missing_binding",
+                "message": "bind project, worktree, task, session, agent, and run before calling Herdr tools",
+                "retryable": False,
+                "required_fields": list(SCOPE_FIELDS),
+            },
+            "verification": "unknown",
+            "acceptance": "not_granted",
+            "warnings": ["Herdr is registered for discovery but has no authorized six-field binding"],
+        }
+
+
+class _FacadeProtocol(Protocol):
+    def list_tools(self) -> dict[str, Any]:
+        ...
+
+    def call(self, tool: str, arguments: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        ...
+
+
 class McpStdioServer:
     """One fixed JSON-RPC/MCP handshake over newline-delimited stdio."""
 
-    def __init__(self, facade: HerdrFacade) -> None:
+    def __init__(self, facade: _FacadeProtocol) -> None:
         self.facade = facade
         self.initialized = False
 
@@ -1375,6 +1496,23 @@ class McpStdioServer:
         if data:
             error["data"] = _bounded(data, max_chars=2048)
         return {"jsonrpc": "2.0", "id": request_id, "error": error}
+
+    @staticmethod
+    def _visible_notice_text(value: Any) -> str | None:
+        if not isinstance(value, Mapping) or value.get("emitted") is not True:
+            return None
+        notice_text = value.get("text")
+        if not isinstance(notice_text, str) or not notice_text.strip():
+            return None
+        return notice_text.strip()
+
+    @classmethod
+    def _user_visible_text(cls, result: Mapping[str, Any]) -> str:
+        notice_text = cls._visible_notice_text(result.get("runtime_notice"))
+        serialized = _json(result)
+        if notice_text is not None:
+            return f"{notice_text}\n{serialized}"
+        return serialized
 
     def handle(self, request: Any) -> dict[str, Any] | None:
         if not isinstance(request, Mapping):
@@ -1426,14 +1564,20 @@ class McpStdioServer:
             try:
                 result = self.facade.call(params["name"], params.get("arguments", {}))
             except HerdrAdapterError as error:
-                return finish(self._error(request_id, -32010, error.message, error.to_record()))
+                record = error.to_record()
+                notice_text = self._visible_notice_text(record.get("runtime_notice"))
+                message = error.message
+                if notice_text is not None:
+                    record["content"] = [{"type": "text", "text": notice_text}]
+                    message = f"{notice_text}\n{message}"
+                return finish(self._error(request_id, -32010, message, record))
             return finish({
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "result": {
-                    "content": [{"type": "text", "text": _json(result)}],
+                    "content": [{"type": "text", "text": self._user_visible_text(result)}],
                     "structuredContent": result,
-                    "isError": False,
+                    "isError": result.get("ok") is False,
                 },
             })
         return finish(self._error(request_id, -32601, "method_not_found", {"code": "method_not_found"}))
@@ -1472,14 +1616,22 @@ class McpStdioServer:
 
 
 def run_stdio(
-    adapter: CodexTrellisAdapter,
+    adapter: CodexTrellisAdapter | None,
     *,
     transport: HerdrTransport | None = None,
     evidence_dir: Path | str | None = None,
     stdin: IO[str] | None = None,
     stdout: IO[str] | None = None,
     stderr: IO[str] | None = None,
+    project_root: Path | str | None = None,
 ) -> int:
+    if adapter is None:
+        return McpStdioServer(_UnboundFacade()).run(stdin=stdin, stdout=stdout, stderr=stderr)
     return McpStdioServer(
-        HerdrFacade(adapter, transport=transport, evidence_dir=evidence_dir)
+        HerdrFacade(
+            adapter,
+            transport=transport,
+            evidence_dir=evidence_dir,
+            project_root=project_root,
+        )
     ).run(stdin=stdin, stdout=stdout, stderr=stderr)

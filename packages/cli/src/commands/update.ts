@@ -63,6 +63,8 @@ import {
   preserveAgentMemoryConfig,
   preserveProjectIdentity,
 } from "../configurators/agent-memory.js";
+import { preserveHerdrMcpConfig } from "../configurators/codex.js";
+import { loadOptionalFeatures } from "../utils/optional-features.js";
 import { printZcodeSetupHint } from "../configurators/zcode.js";
 import {
   ensureGitattributes,
@@ -728,7 +730,7 @@ function needsCodexUpgrade(cwd: string): boolean {
     if (platformId === "codex") {
       continue;
     }
-    const platformFiles = collectPlatformTemplates(platformId);
+    const platformFiles = collectPlatformTemplates(platformId, cwd);
     if (platformFiles && legacyMarkers.some((key) => platformFiles.has(key))) {
       return false;
     }
@@ -942,7 +944,7 @@ async function collectTemplateFiles(
 
   // Platform-specific templates (only for configured platforms)
   for (const platformId of platforms) {
-    const platformFiles = collectPlatformTemplates(platformId);
+    const platformFiles = collectPlatformTemplates(platformId, cwd);
     if (platformFiles) {
       for (const [filePath, content] of platformFiles) {
         files.set(filePath, content);
@@ -964,6 +966,7 @@ async function collectTemplateFiles(
   if (platforms.has("codex")) {
     preserveCodexAgentModelKeys(cwd, files);
     preserveAgentMemoryConfig(cwd, files);
+    preserveHerdrMcpConfig(cwd, files, loadOptionalFeatures(cwd).herdrMcp);
   }
 
   preserveExistingClaudeStatusLine(cwd, files);

@@ -60,7 +60,7 @@ interface PlatformFunctions {
   /** Configure platform during init (copy templates to project) */
   configure: (cwd: string, options?: PlatformConfigureOptions) => Promise<void>;
   /** Collect template files for update tracking. Undefined = platform skipped during update. */
-  collectTemplates?: () => Map<string, string>;
+  collectTemplates?: (cwd?: string) => Map<string, string>;
 }
 
 /**
@@ -89,7 +89,10 @@ const PLATFORM_FUNCTIONS: Record<AITool, PlatformFunctions> = {
   },
   cursor: fromTemplates(collectCursorTemplates),
   opencode: fromTemplates(collectOpenCodeTemplates),
-  codex: { configure: configureCodex, collectTemplates: collectCodexTemplates },
+  codex: {
+    configure: configureCodex,
+    collectTemplates: (cwd) => collectCodexTemplates(undefined, undefined, cwd),
+  },
   kilo: fromTemplates(collectKiloTemplates),
   kiro: fromTemplates(collectKiroTemplates),
   gemini: fromTemplates(collectGeminiTemplates),
@@ -141,7 +144,7 @@ export function getConfiguredPlatforms(cwd: string): Set<AITool> {
 
   for (const id of PLATFORM_IDS) {
     const configDir = AI_TOOLS[id].configDir;
-    const templates = collectPlatformTemplates(id);
+    const templates = collectPlatformTemplates(id, cwd);
     const hasTrackedTemplate = [...(templates?.keys() ?? [])].some(
       (relativePath) =>
         (relativePath === configDir ||
@@ -221,8 +224,9 @@ export function configurePlatform(
  */
 export function collectPlatformTemplates(
   platformId: AITool,
+  cwd = process.cwd(),
 ): Map<string, string> | undefined {
-  const map = PLATFORM_FUNCTIONS[platformId].collectTemplates?.();
+  const map = PLATFORM_FUNCTIONS[platformId].collectTemplates?.(cwd);
   return map ? renderTemplateMap(map) : map;
 }
 

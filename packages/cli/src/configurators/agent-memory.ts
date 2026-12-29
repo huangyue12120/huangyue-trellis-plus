@@ -92,14 +92,16 @@ export function preserveProjectIdentity(
   );
 }
 
-export function collectAgentMemoryTemplates(): Map<string, string> {
+export function collectAgentMemoryTemplates(
+  enabled = false,
+): Map<string, string> {
   return new Map([
     [
       CONFIG_PATH,
       JSON.stringify(
         {
           schema_version: 1,
-          enabled: true,
+          enabled,
           project_id: "",
           worktree_id: "",
           store: ".agent-memory",
@@ -161,9 +163,58 @@ function mergeHooks(existing: string, desired: string): string {
   return changed ? JSON.stringify(current, null, 2) + "\n" : existing;
 }
 
+export function withoutAgentMemoryHooks(content: string): string {
+  const document = documentValue(JSON.parse(content), HOOKS_PATH);
+  const hooks = documentValue(document.hooks ?? {}, `${HOOKS_PATH}.hooks`);
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    hooks[event] = groups
+      .map((group) => {
+        const parsed = documentValue(group, event);
+        const handlers = Array.isArray(parsed.hooks) ? parsed.hooks : [];
+        return {
+          ...parsed,
+          hooks: handlers.filter((handler) => {
+            const entry = documentValue(handler, event);
+            return (
+              typeof entry.command !== "string" ||
+              !entry.command.includes("agent-memory.py")
+            );
+          }),
+        };
+      })
+      .filter((group) => Array.isArray(group.hooks) && group.hooks.length > 0);
+  }
+  document.hooks = hooks;
+  return JSON.stringify(document, null, 2) + "\n";
+}
+
+function documentValue(value: unknown, label: string): Document {
+  return document(value, label);
+}
+
+function selectedMemory(cwd: string): boolean | undefined {
+  try {
+    const value = document(
+      JSON.parse(
+        readExisting(cwd, ".trellis/optional-features.json") ?? "null",
+      ),
+      ".trellis/optional-features.json",
+    );
+    const memory = document(
+      value.agent_memory,
+      ".trellis/optional-features.json.agent_memory",
+    );
+    return typeof memory.enabled === "boolean" ? memory.enabled : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function preserveAgentMemoryConfig(
   cwd: string,
   files: Map<string, string>,
+  enabled?: boolean,
 ): void {
   const { configText, projectId } = readIdentity(cwd, files.get(PROJECT_PATH));
   files.set(
@@ -172,7 +223,7 @@ export function preserveAgentMemoryConfig(
       JSON.stringify(
         {
           schema_version: 1,
-          enabled: true,
+          enabled: enabled ?? false,
           project_id: projectId,
           worktree_id: randomUUID(),
           store: ".agent-memory",
@@ -183,9 +234,27 @@ export function preserveAgentMemoryConfig(
         2,
       ) + "\n",
   );
-  const existingHooks = readExisting(cwd, HOOKS_PATH);
+  const desired = document(
+    JSON.parse(files.get(CONFIG_PATH) ?? "{}"),
+    CONFIG_PATH,
+  );
+  if (typeof desired.enabled !== "boolean") {
+    throw new Error(`${CONFIG_PATH}.enabled must be a boolean`);
+  }
+  const effectiveEnabled = enabled ?? selectedMemory(cwd) ?? desired.enabled;
+  desired.enabled = effectiveEnabled;
+  files.set(CONFIG_PATH, JSON.stringify(desired, null, 2) + "\n");
   const desiredHooks = files.get(HOOKS_PATH);
-  if (existingHooks !== null && desiredHooks !== undefined) {
-    files.set(HOOKS_PATH, mergeHooks(existingHooks, desiredHooks));
+  if (!effectiveEnabled && desiredHooks !== undefined) {
+    files.set(HOOKS_PATH, withoutAgentMemoryHooks(desiredHooks));
+  }
+  const existingHooks = readExisting(cwd, HOOKS_PATH);
+  const currentDesiredHooks = files.get(HOOKS_PATH);
+  if (existingHooks !== null && currentDesiredHooks !== undefined) {
+    const mergedHooks = mergeHooks(existingHooks, currentDesiredHooks);
+    files.set(
+      HOOKS_PATH,
+      effectiveEnabled ? mergedHooks : withoutAgentMemoryHooks(mergedHooks),
+    );
   }
 }

@@ -38,7 +38,7 @@ def run() -> None:
         (task / "task.json").write_text('{"id":"t","status":"in_progress"}', encoding="utf-8")
         (task / "prd.md").write_text("Synthetic diagnostics task", encoding="utf-8")
         config = {
-            "schema_version": 1, "project_id": "p", "worktree_id": "w",
+            "schema_version": 1, "project_id": "p", "worktree_id": "w", "enabled": True,
             "sessions": {"s": {"task_path": ".trellis/tasks/test"}},
         }
         (root / ".codex").mkdir()

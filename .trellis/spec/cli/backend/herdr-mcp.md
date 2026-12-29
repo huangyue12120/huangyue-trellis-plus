@@ -100,6 +100,32 @@ the executable is used for version/schema probes.
   digest recorded in the transport constants. No implicit session discovery
   or automatic mutation retry is allowed.
 
+## 3.1 Init Consent And Project Registration
+
+AgentMemory and Herdr are independent project options. Both default to disabled
+on a fresh `trellis init`. Interactive init asks the AgentMemory question first;
+it asks the separate Herdr MCP question only after AgentMemory was explicitly
+enabled. `-y` does not grant either optional feature. The supported flags are
+`--memory`, `--no-memory`, `--herdr-mcp`, and `--no-herdr-mcp`; Herdr cannot be
+enabled while AgentMemory is disabled.
+
+The selection record is `.trellis/optional-features.json` with
+`schema_version: 1`, `agent_memory.enabled`, and `herdr_mcp.enabled`. It records
+project intent only. It is not a memory ledger, session binding, MCP handshake,
+or proof of backend availability.
+
+When Herdr is selected, Trellis writes one project-local, managed Codex MCP
+block pointing at the bundled adapter and preserves unrelated user-owned MCP
+configuration. Re-running setup leaves exactly one managed block. Disabling
+removes all valid managed blocks and leaves unrelated configuration unchanged.
+Malformed or unmatched managed markers are rejected. Trellis does not download,
+globally register, or automatically start the external Herdr runtime.
+
+Init summaries distinguish bundled runtime assets, project configuration, host
+adapter/hook installation, MCP host loading, current session binding, backend
+availability, and live operation. A configured block is reported as configured
+and unverified until the selected host observes the current session and agent.
+
 ## 4. Validation & Error Matrix
 
 | Input or failure | Required behavior |
