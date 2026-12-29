@@ -167,9 +167,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      RELEASE_DIRECTORY: ${{ runner.temp }}/release-artifacts
       RELEASE_RESUME: "true"
     steps:
+      - name: Set release artifact directory
+        run: echo "RELEASE_DIRECTORY=$RUNNER_TEMP/release-artifacts" >> "$GITHUB_ENV"
+
       - name: Checkout release tooling
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
