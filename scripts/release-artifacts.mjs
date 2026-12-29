@@ -21,6 +21,8 @@ const run = (command, argumentsList, cwd = root) =>
     stdio: ["ignore", "pipe", "inherit"],
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
+const publicationPollAttempts = 12;
+const publicationPollDelayMs = 5_000;
 const digest = (filename, algorithm = "sha256", encoding = "hex") =>
   createHash(algorithm).update(fs.readFileSync(filename)).digest(encoding);
 const integrity = (filename) => `sha512-${digest(filename, "sha512", "base64")}`;
@@ -317,7 +319,17 @@ function verify(directory) {
   const manifest = readJSON(path.join(directory, "release-manifest.json"));
   assert(manifest.schemaVersion === 1, "Unsupported artifact schema");
   assert(manifest.version === metadata.cli.version, "Artifact version does not match checkout");
-  assert(manifest.sourceCommit === run("git", ["rev-parse", "HEAD"]), "Artifact source does not match checkout");
+  const checkoutCommit = run("git", ["rev-parse", "HEAD"]);
+  if (process.env.RELEASE_RESUME === "true") {
+    const releaseTag = process.env.RELEASE_TAG;
+    assert(releaseTag === `v${manifest.version}`, "Resume tag does not match artifact version");
+    assert(
+      run("git", ["rev-parse", "--verify", `refs/tags/${releaseTag}^{commit}`]) === manifest.sourceCommit,
+      "Resume tag does not point to the artifact source commit",
+    );
+  } else {
+    assert(manifest.sourceCommit === checkoutCommit, "Artifact source does not match checkout");
+  }
   assert(manifest.upstreamCommit === upstream, "Wrong upstream baseline");
   assert(manifest.license === "AGPL-3.0-only", "Wrong release license");
   assert(
@@ -472,12 +484,47 @@ function registryPackage(name, version) {
   const response = execFileSync("npm", [
     "view", `${name}@${version}`, "--json", "--registry=https://registry.npmjs.org/",
   ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
-  return npmObject(JSON.parse(response));
+  const metadata = JSON.parse(response);
+  if (Array.isArray(metadata) && metadata.length === 0) return null;
+  return npmObject(metadata);
+}
+
+function sleepSync(milliseconds) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function waitForRegistryPackage(pkg, tag, validate) {
+  let lastError;
+  for (let attempt = 1; attempt <= publicationPollAttempts; attempt += 1) {
+    let metadata = null;
+    try {
+      metadata = registryPackage(pkg.name, pkg.version);
+    } catch (error) {
+      if (!error.stderr?.toString().includes("E404")) throw error;
+      lastError = error;
+    }
+    if (metadata) {
+      try {
+        validate(metadata);
+        return metadata;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (attempt < publicationPollAttempts) {
+      console.log(
+        `[npm] waiting for ${pkg.name}@${pkg.version} metadata after ${tag} publication ` +
+        `(${attempt}/${publicationPollAttempts - 1})`,
+      );
+      sleepSync(publicationPollDelayMs);
+    }
+  }
+  throw lastError ?? new Error(`Timed out waiting for ${pkg.name}@${pkg.version} metadata`);
 }
 
 function publish(directory) {
   const manifest = verify(directory);
-  validateTag(manifest.version);
+  if (process.env.RELEASE_RESUME !== "true") validateTag(manifest.version);
   assert(process.env.GITHUB_ACTIONS === "true" && process.env.ACTIONS_ID_TOKEN_REQUEST_URL, "Publication requires GitHub Actions OIDC");
   const npmVersion = run("npm", ["--version"]).split(".").map(Number);
   assert(npmVersion[0] > 11 || (npmVersion[0] === 11 && (npmVersion[1] > 5 || (npmVersion[1] === 5 && npmVersion[2] >= 1))), "npm >=11.5.1 is required");
@@ -490,6 +537,7 @@ function publish(directory) {
         return null;
       }
     },
+    waitForPublished: (pkg, tag, validate) => waitForRegistryPackage(pkg, tag, validate),
     readTags: (name) => npmObject(JSON.parse(execFileSync("npm", [
       "view", name, "dist-tags", "--json", "--registry=https://registry.npmjs.org/",
     ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 }))),

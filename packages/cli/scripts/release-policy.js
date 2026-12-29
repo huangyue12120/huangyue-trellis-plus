@@ -124,7 +124,7 @@ export function assertPublishedPackage(expected, actual, tag) {
   requireState(actual["dist-tags"]?.[tag] === expected.version, `${expected.name} has an inconsistent ${tag} tag`);
 }
 
-export function publishPackagePair(packages, { lookup, readTags, publish }) {
+export function publishPackagePair(packages, { lookup, readTags, publish, waitForPublished }) {
   requireState(packages.length === 2 && new Set(packages.map((pkg) => pkg.name)).size === 2, "Expected exact product package pair");
   for (const [key, name] of Object.entries(PRODUCT_PACKAGES)) {
     requireState(packages.some((pkg) => pkg.key === key && pkg.name === name), "Unexpected product package identity");
@@ -143,9 +143,14 @@ export function publishPackagePair(packages, { lookup, readTags, publish }) {
   };
   let failure;
   const results = [];
+  const verifyPublished = (pkg) => {
+    const actual = waitForPublished
+      ? waitForPublished(pkg, tag, (value) => assertPublishedPackage(pkg, value, tag))
+      : lookup(pkg);
+    assertPublishedPackage(pkg, actual, tag);
+  };
   try {
     const existing = packages.map((pkg) => lookup(pkg));
-    if (tag === "dev") requireState(Boolean(existing[0]) === Boolean(existing[1]), "Partial dev package pair; manual inspection required");
     existing.forEach((actual, index) => {
       if (actual) assertPublishedPackage(packages[index], actual, tag);
     });
@@ -156,7 +161,7 @@ export function publishPackagePair(packages, { lookup, readTags, publish }) {
       if (!existing[index]) {
         publish(pkg, tag);
         checkLatest();
-        assertPublishedPackage(pkg, lookup(pkg), tag);
+        verifyPublished(pkg);
       }
       results.push({ key, status: existing[index] ? "reused" : "published" });
     }

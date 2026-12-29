@@ -96,7 +96,7 @@ test("planner rejects partial dev histories and inconsistent registry/tag/ref ob
   }
 });
 
-test("pair publication is core-first, exact reuse is a no-op, and preflight partial/mismatch writes nothing", () => {
+test("pair publication is core-first, exact reuse is a no-op, and verified partial pairs resume safely", () => {
   const fresh = registry();
   assert.deepEqual(publishPackagePair(packages(), fresh).results.map((entry) => entry.status), ["published", "published"]);
   assert.deepEqual(fresh.calls, ["core", "cli"]);
@@ -104,8 +104,8 @@ test("pair publication is core-first, exact reuse is a no-op, and preflight part
   assert.deepEqual(publishPackagePair(packages(), fresh).results.map((entry) => entry.status), ["reused", "reused"]);
   assert.deepEqual(fresh.calls, []);
   const partial = registry(packages().slice(0, 1));
-  assert.throws(() => publishPackagePair(packages(), partial), /Partial/);
-  assert.deepEqual(partial.calls, []);
+  assert.deepEqual(publishPackagePair(packages(), partial).results.map((entry) => entry.status), ["reused", "published"]);
+  assert.deepEqual(partial.calls, ["cli"]);
   const mismatch = registry(packages());
   mismatch.metadata.get(PRODUCT_PACKAGES.cli).dist.integrity = "sha512-wrong";
   assert.throws(() => publishPackagePair(packages(), mismatch), /integrity/);
@@ -119,8 +119,9 @@ test("latest drift after core stops before CLI; a failed core publication is nev
   assert.throws(() => publishPackagePair(packages(), state), /Latest protection/);
   assert.deepEqual(state.calls, ["core"]);
   state.latest.set(PRODUCT_PACKAGES.core, "0.1.1");
-  assert.throws(() => publishPackagePair(packages(), state), /Partial/);
-  assert.deepEqual(state.calls, ["core"]);
+  state.publish = publish;
+  assert.deepEqual(publishPackagePair(packages(), state).results.map((entry) => entry.status), ["reused", "published"]);
+  assert.deepEqual(state.calls, ["core", "cli"]);
   const failed = registry();
   failed.publish = (pkg) => { failed.calls.push(pkg.key); throw new Error("synthetic outage"); };
   assert.throws(() => publishPackagePair(packages(), failed), /synthetic outage/);

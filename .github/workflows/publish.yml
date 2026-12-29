@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing public release tag whose verified npm artifacts should be resumed"
+        required: true
+        type: string
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -14,7 +20,7 @@ permissions:
 
 jobs:
   artifacts:
-    if: github.repository == 'huangyue12120/huangyue-trellis-plus'
+    if: github.event_name == 'push' && github.repository == 'huangyue12120/huangyue-trellis-plus'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -119,6 +125,7 @@ jobs:
 
   publish:
     needs: artifacts
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -149,3 +156,42 @@ jobs:
 
       - name: Publish core then CLI using OIDC, without repacking
         run: node scripts/release-artifacts.mjs publish "$RUNNER_TEMP/release-artifacts"
+
+  resume:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'huangyue12120/huangyue-trellis-plus'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_DIRECTORY: ${{ runner.temp }}/release-artifacts
+      RELEASE_RESUME: "true"
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js for npm OIDC
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.3"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install pinned npm with trusted publishing support
+        run: npm install --global npm@11.6.2 --ignore-scripts
+
+      - name: Download and verify the existing public release
+        run: |
+          mkdir -p "$RELEASE_DIRECTORY"
+          gh release download "$RELEASE_TAG" --dir "$RELEASE_DIRECTORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/release.json"
+          node scripts/release-artifacts.mjs verify-release "$RELEASE_DIRECTORY" "$RUNNER_TEMP/release.json"
+
+      - name: Resume the exact verified pair using OIDC
+        run: node scripts/release-artifacts.mjs publish "$RELEASE_DIRECTORY"
