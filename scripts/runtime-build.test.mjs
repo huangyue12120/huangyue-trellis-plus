@@ -34,3 +34,15 @@ test("unknown checkout metadata stays unknown and linked scripts are rejected", 
   fs.symlinkSync("__main__.py", path.join(directory, "runtime.py"));
   assert.throws(() => runtimeBuildManifest(directory, { version: "test" }), /rejects symlink/);
 });
+
+test("verified extracted source rebuild retains its pinned clean commit", (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-pinned-"));
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const commit = "a".repeat(40);
+  assert.deepEqual(checkoutMetadata(directory, "0.7.0-dev.20261229.1", commit), {
+    version: "0.7.0-dev.20261229.1", commit, dirty: false,
+  });
+  assert.throws(() => checkoutMetadata(directory, "0.7.0-dev.20261229.1", "unknown"), /Invalid pinned source commit/);
+  fs.mkdirSync(path.join(directory, ".git"));
+  assert.throws(() => checkoutMetadata(directory, "0.7.0-dev.20261229.1", commit), /requires an extracted source archive/);
+});

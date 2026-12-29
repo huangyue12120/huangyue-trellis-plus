@@ -102,6 +102,13 @@ The manifest records the exact source commit, upstream baseline, recursive
 submodule commits, tool versions, lockfile digest, package identities,
 archive digests, and npm SHA-512 integrity values.
 
+The offline rebuild extracts the verified source archive without `.git`. It
+passes the verified manifest's `sourceCommit` as `RELEASE_SOURCE_COMMIT` to the
+template build so the installed runtime build identity matches the original
+clean tagged checkout. This override requires a 40- or 64-character Git hash
+and rejects an ordinary checkout with `.git`; without it, non-Git local builds
+still report an unknown source rather than claiming a verified commit.
+
 ### Pinned package-manager JSON compatibility
 
 - **Scope / trigger:** `prepare` downloads the pinned pnpm distribution with

@@ -69,7 +69,7 @@ function copyDir(src, dest) {
 copyDir("src/templates", "dist/templates");
 writeRuntimeBuild(
   "dist/templates/trellis/scripts/agent_memory",
-  checkoutMetadata(resolve("../.."), JSON.parse(readFileSync("package.json", "utf8")).version),
+  checkoutMetadata(resolve("../.."), JSON.parse(readFileSync("package.json", "utf8")).version, process.env.RELEASE_SOURCE_COMMIT),
 );
 console.log("Copied src/templates/ to dist/templates/");
 

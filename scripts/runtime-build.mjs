@@ -27,7 +27,16 @@ export function runtimeBuildManifest(directory, metadata) {
   };
 }
 
-export function checkoutMetadata(root, version) {
+export function checkoutMetadata(root, version, sourceCommit) {
+  if (sourceCommit !== undefined) {
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sourceCommit)) {
+      throw new Error("Invalid pinned source commit");
+    }
+    if (fs.existsSync(path.join(root, ".git"))) {
+      throw new Error("Pinned source commit requires an extracted source archive");
+    }
+    return { version, commit: sourceCommit, dirty: false };
+  }
   let commit = "unknown";
   let dirty = "unknown";
   try {

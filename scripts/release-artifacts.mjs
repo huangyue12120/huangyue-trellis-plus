@@ -418,6 +418,7 @@ function rebuild(directory) {
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       npm_config_offline: "true",
       npm_config_registry: "http://127.0.0.1:9",
+      RELEASE_SOURCE_COMMIT: manifest.sourceCommit,
     };
     const runOffline = (cwd, ...argumentsList) => execFileSync(process.execPath, [executable, ...argumentsList], {
       cwd, env: environment, stdio: "inherit", timeout: 300_000,
