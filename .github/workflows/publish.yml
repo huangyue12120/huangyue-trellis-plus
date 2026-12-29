@@ -177,6 +177,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
+          submodules: recursive
           persist-credentials: false
 
       - name: Set up Node.js for npm OIDC
