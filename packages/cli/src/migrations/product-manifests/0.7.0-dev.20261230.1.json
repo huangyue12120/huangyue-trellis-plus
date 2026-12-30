@@ -1,0 +1,10 @@
+{
+  "distribution": "@huangyue12120/huangyue-trellis-plus",
+  "version": "0.7.0-dev.20261230.1",
+  "description": "Native init prompt order and project-scoped Herdr MCP development fixes",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "**Bug Fixes:** Restore the native init questionnaire before optional feature prompts. Resolve the calling Codex thread and task for each project MCP call, use absolute project launch paths, and include the matching Python runtime modules.\n**Enhancements:** Add the current HC socket transport, read-only binding diagnostics, and receipt-scoped child terminal operations.",
+  "migrations": [],
+  "notes": "Development candidate only, published under dev without moving latest. AgentMemory and Herdr remain opt-in. Real HC lifecycle and host acceptance remain pending; tool discovery is not proof of successful operations. Private memory and task records are not included."
+}

@@ -1,6 +1,6 @@
 {
   "name": "@huangyue12120/huangyue-trellis-plus-core",
-  "version": "0.7.0-dev.20261229.3",
+  "version": "0.7.0-dev.20261230.1",
   "description": "Core channel, task, and memory primitives for huangyue trellis plus",
   "type": "module",
   "main": "./dist/index.js",
