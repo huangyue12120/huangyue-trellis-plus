@@ -18,7 +18,7 @@ MCP_STATES = frozenset((
     "failed", "unbound",
 ))
 BACKEND_STATES = frozenset((
-    "disabled", "not-configured", "unavailable", "fake", "native-experimental",
+    "disabled", "not-configured", "unavailable", "fake", "native-experimental", "herdr-core",
 ))
 BINDING_STATES = frozenset(("confirmed", "missing", "stale", "conflict"))
 NOTICE_SCHEMA_VERSION = 1
@@ -89,13 +89,13 @@ def _next_action(status: NoticeStatus) -> str:
     if status.binding == "conflict":
         return "resolve-agent-binding"
     if status.binding == "stale":
-        return "refresh-agent-binding"
+        return "python3 .trellis/scripts/task.py start <task-dir> --bind-only"
     if status.binding == "missing":
-        return "bind-current-agent"
+        return "python3 .trellis/scripts/task.py start <task-dir> --bind-only"
     if status.mcp == "disabled":
         return "enable-memory-and-herdr-in-init"
     if status.mcp == "unbound":
-        return "bind-current-agent"
+        return "python3 .trellis/scripts/task.py start <task-dir> --bind-only"
     if status.mcp == "configured-unverified":
         return "await-current-session-discovery"
     if status.mcp == "failed":
@@ -110,6 +110,8 @@ def _next_action(status: NoticeStatus) -> str:
         return "local-testing-only"
     if status.backend == "native-experimental":
         return "native-support-is-experimental"
+    if status.backend == "herdr-core":
+        return "diagnose-or-observe-scoped-operation" if status.mcp != "operation-observed" else "ready"
     if status.mcp == "discovered":
         return "observe-scoped-operation"
     return "ready"

@@ -957,6 +957,7 @@ async function handleReinit(
   options: InitOptions,
   developerName: string | undefined,
   pythonCmd: string,
+  resolveFeatures: () => Promise<void>,
 ): Promise<boolean> {
   const TOOLS = getInitToolChoices();
   const configuredPlatforms = getConfiguredPlatforms(cwd);
@@ -1056,6 +1057,8 @@ async function handleReinit(
         return !!pid && !configuredPlatforms.has(pid);
       }),
     );
+
+    await resolveFeatures();
 
     const reinitWritten = startRecordingWrites(cwd);
     try {
@@ -1180,6 +1183,8 @@ async function handleReinit(
         devName = await askInput("Your name: ");
       }
     }
+
+    await resolveFeatures();
 
     // Capture pre-init state: if .developer did not exist before we ran
     // init_developer.py, this checkout had no identity → treat as a new
@@ -1400,22 +1405,6 @@ export async function init(options: InitOptions): Promise<void> {
 
   const cwd = process.cwd();
 
-  options.optionalFeatures = await resolveOptionalFeatures(
-    cwd,
-    options,
-    async (question, defaultValue) =>
-      (
-        await inquirer.prompt<{ answer: boolean }>([
-          {
-            type: "confirm",
-            name: "answer",
-            message: question,
-            default: defaultValue,
-          },
-        ])
-      ).answer,
-  );
-
   requireCompatibleDistributionForInit(cwd);
   if (options.template && !options.registry) {
     throw new Error("Spec templates require an explicit --registry <source>.");
@@ -1437,6 +1426,43 @@ export async function init(options: InitOptions): Promise<void> {
   const hadDeveloperFileAtStart = fs.existsSync(
     path.join(cwd, DIR_NAMES.WORKFLOW, FILE_NAMES.DEVELOPER),
   );
+  let featuresResolved = false;
+  const resolveFeatures = async (): Promise<void> => {
+    if (featuresResolved) return;
+    options.optionalFeatures = await resolveOptionalFeatures(
+      cwd,
+      options,
+      async (question, defaultValue) =>
+        (
+          await inquirer.prompt<{ answer: boolean }>([
+            {
+              type: "confirm",
+              name: "answer",
+              message: question,
+              default: defaultValue,
+            },
+          ])
+        ).answer,
+      !isFirstInit,
+    );
+    featuresResolved = true;
+    if (
+      !isFirstInit &&
+      (options.memory !== undefined ||
+        options.noMemory !== undefined ||
+        options.herdrMcp !== undefined ||
+        options.noHerdrMcp !== undefined) &&
+      getConfiguredPlatforms(cwd).has("codex")
+    ) {
+      const featureWrites = startRecordingWrites(cwd);
+      try {
+        await configureCodexOptionalFeatures(cwd, options.optionalFeatures);
+      } finally {
+        stopRecordingWrites();
+      }
+      initializeHashes(cwd, { trackedPaths: featureWrites, merge: true });
+    }
+  };
 
   // Generate ASCII art banner dynamically using FIGlet "Rebel" font
   const banner = figlet.textSync("Trellis", { font: "Rebel" });
@@ -1492,24 +1518,6 @@ export async function init(options: InitOptions): Promise<void> {
 
   const { command: pythonCmd } = resolveSupportedPython();
 
-  if (
-    !isFirstInit &&
-    options.optionalFeatures &&
-    (options.memory !== undefined ||
-      options.noMemory !== undefined ||
-      options.herdrMcp !== undefined ||
-      options.noHerdrMcp !== undefined) &&
-    getConfiguredPlatforms(cwd).has("codex")
-  ) {
-    const featureWrites = startRecordingWrites(cwd);
-    try {
-      await configureCodexOptionalFeatures(cwd, options.optionalFeatures);
-    } finally {
-      stopRecordingWrites();
-    }
-    initializeHashes(cwd, { trackedPaths: featureWrites, merge: true });
-  }
-
   // ==========================================================================
   // Re-init fast path: skip full flow when .trellis/ already exists
   // ==========================================================================
@@ -1535,8 +1543,10 @@ export async function init(options: InitOptions): Promise<void> {
       options,
       developerName,
       pythonCmd,
+      resolveFeatures,
     );
     if (reinitDone) {
+      await resolveFeatures();
       persistOptionalFeatures(cwd, options.optionalFeatures);
       return;
     }
@@ -2096,6 +2106,7 @@ export async function init(options: InitOptions): Promise<void> {
   // Create Workflow Structure
   // ==========================================================================
 
+  await resolveFeatures();
   persistOptionalFeatures(cwd, options.optionalFeatures);
 
   // Record every successful write from here through createRootFiles. The

@@ -366,6 +366,15 @@ class HerdrFacade:
     def list_tools(self) -> dict[str, Any]:
         return {"tools": tool_definitions()}
 
+    def call_with_context(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any] | None = None,
+        metadata: Any = None,
+    ) -> dict[str, Any]:
+        del metadata
+        return self.call(tool, arguments)
+
     def call(self, tool: str, arguments: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if tool not in TOOL_NAMES:
             raise HerdrAdapterError("unknown_tool", f"unsupported tool: {tool}")
@@ -410,27 +419,62 @@ class HerdrFacade:
         target = arguments.get("target")
         if not isinstance(target, str) or not target.strip():
             raise HerdrAdapterError("missing_binding", "agent target binding is required", scope=scope)
-        configured = self.target_bindings.get(scope.agent_id)
-        if configured is None and scope.agent_id != "__unassigned__":
-            configured = scope.agent_id
-        if configured is None:
+        allowed = self._authorized_targets(scope)
+        if not allowed:
             raise HerdrAdapterError(
                 "missing_binding",
                 "scope has no assigned agent target; reconcile the agent binding before use",
                 scope=scope,
             )
-        if target != configured:
+        if target not in allowed:
             raise HerdrAdapterError(
                 "scope_forbidden",
                 "target does not match the authorized agent/pane binding",
                 scope=scope,
-                evidence={"target": target, "bound_target": configured},
+                evidence={"target": target},
             )
+
+    def _owned_children(self, scope: EventScope) -> dict[str, set[str]]:
+        children: dict[str, set[str]] = {}
+        for event in self.adapter.store.read_events(scope):
+            if event.kind != "herdr_lifecycle":
+                continue
+            payload = event.payload
+            marker = payload.get("_herdr")
+            response = marker.get("response") if isinstance(marker, Mapping) else None
+            if (
+                not isinstance(marker, Mapping)
+                or marker.get("tool") != "spawn_agent"
+                or not isinstance(response, Mapping)
+                or response.get("ok") is not True
+                or response.get("scope") != scope.as_dict()
+            ):
+                continue
+            observation = payload.get("observation")
+            agent = observation.get("agent") if isinstance(observation, Mapping) else None
+            if not isinstance(agent, Mapping):
+                continue
+            agent_id, pane_id = agent.get("agent_id"), agent.get("pane_id")
+            if not isinstance(agent_id, str) or not agent_id or not isinstance(pane_id, str) or not pane_id:
+                continue
+            children[agent_id] = {agent_id, pane_id}
+        return children
+
+    def _authorized_targets(self, scope: EventScope) -> set[str]:
+        allowed: set[str] = set()
+        bound = self._bound_target(scope)
+        if bound is not None:
+            allowed.add(bound)
+        for identities in self._owned_children(scope).values():
+            allowed.update(identities)
+        return allowed
 
     def _bound_target(self, scope: EventScope) -> str | None:
         configured = self.target_bindings.get(scope.agent_id)
         if configured is not None:
             return configured
+        if getattr(self.transport, "allocates_panes", False):
+            return None
         if scope.agent_id != "__unassigned__":
             return scope.agent_id
         return None
@@ -461,6 +505,8 @@ class HerdrFacade:
             "record_agent_memory": ("scope", "idempotency_key", "memory"),
             "resume_task": ("scope",),
         }
+        if tool == "spawn_agent" and getattr(self.transport, "allocates_panes", False):
+            required[tool] = ("scope", "idempotency_key", "name", "kind")
         missing = [name for name in required[tool] if name not in arguments]
         if missing:
             raise HerdrAdapterError("invalid_parameters", "missing parameter(s): " + ",".join(missing))
@@ -580,7 +626,7 @@ class HerdrFacade:
             ):
                 raise HerdrAdapterError("invalid_parameters", "checkpoint last_semantic_cursor must be non-negative")
         if tool == "spawn_agent":
-            if "pane_id" not in arguments:
+            if "pane_id" not in arguments and not getattr(self.transport, "allocates_panes", False):
                 raise HerdrAdapterError("invalid_parameters", "spawn_agent requires pane_id")
             if "timeout_ms" in arguments and not 3000 < arguments["timeout_ms"] <= 300000:
                 raise HerdrAdapterError("invalid_parameters", "spawn timeout_ms must be between 3001 and 300000")
@@ -981,6 +1027,40 @@ class HerdrFacade:
     def _normalize_transport_response(self, request: _Request, response: Any) -> dict[str, Any]:
         if not isinstance(response, Mapping):
             raise HerdrAdapterError("malformed_transport_response", "transport response must be an object")
+        if request.tool == "list_active_agents":
+            agents = response.get("agents")
+            if not isinstance(agents, list) or any(not isinstance(item, Mapping) for item in agents):
+                raise HerdrAdapterError(
+                    "malformed_transport_response",
+                    "Herdr agent_list response must contain an agents array",
+                    scope=request.scope,
+                )
+            allowed = self._authorized_targets(request.scope)
+            children = self._owned_children(request.scope)
+
+            def visible_agent(item: Mapping[str, Any]) -> bool:
+                identities = [
+                    item[field] for field in ("agent_id", "pane_id")
+                    if isinstance(item.get(field), str) and item[field]
+                ]
+                if not any(identity in allowed for identity in identities):
+                    return False
+                if getattr(self.transport, "allocates_panes", False):
+                    return any(
+                        all(identity in owned for identity in identities)
+                        for owned in children.values()
+                    )
+                return True
+
+            visible = [
+                item for item in agents if visible_agent(item)
+            ]
+            response = {
+                "type": response.get("type"),
+                "status": response.get("status", "unknown"),
+                "agents": visible,
+                "filtered_unbound_agents": len(agents) - len(visible),
+            }
         bounded = _bounded(response)
         if not isinstance(bounded, dict):
             raise HerdrAdapterError("malformed_transport_response", "transport response must be an object")
@@ -1043,7 +1123,13 @@ class HerdrFacade:
             agent = response.get("agent")
             found = identifiers(agent)
             pane_id = agent.get("pane_id") if isinstance(agent, Mapping) else None
-            if not found or pane_id != request.arguments.get("pane_id"):
+            creates_terminal = bool(getattr(self.transport, "allocates_panes", False))
+            if (
+                not found
+                or not isinstance(pane_id, str)
+                or not pane_id
+                or (not creates_terminal and pane_id != request.arguments.get("pane_id"))
+            ):
                 raise HerdrAdapterError(
                     "scope_forbidden",
                     "Herdr spawn response does not match the requested pane binding",
@@ -1059,12 +1145,15 @@ class HerdrFacade:
                     "Herdr agent_list response must contain an agents array",
                     scope=request.scope,
                 )
-            if bound_target is not None:
-                allowed = {bound_target, request.scope.agent_id}
-                response["agents"] = [
-                    item for item in raw_agents if identifiers(item).intersection(allowed)
-                ]
-                response["filtered_unbound_agents"] = len(raw_agents) - len(response["agents"])
+            allowed = self._authorized_targets(request.scope)
+            response["agents"] = [
+                item for item in raw_agents
+                if any(
+                    isinstance(item.get(field), str) and item[field] in allowed
+                    for field in ("agent_id", "pane_id")
+                )
+            ]
+            response["filtered_unbound_agents"] = response.get("filtered_unbound_agents", 0) + len(raw_agents) - len(response["agents"])
             return
         if request.tool == "get_agent_result":
             candidate = response.get("read")
@@ -1072,6 +1161,29 @@ class HerdrFacade:
             candidate = response.get("agent")
         found = identifiers(candidate)
         requested = request.arguments.get("target")
+        children = self._owned_children(request.scope)
+        child_identities = next(
+            (identities for identities in children.values() if requested in identities),
+            None,
+        )
+        if child_identities is not None:
+            if (
+                not isinstance(candidate, Mapping)
+                or not any(
+                    isinstance(candidate.get(field), str) and candidate[field] in child_identities
+                    for field in ("agent_id", "pane_id")
+                )
+                or any(
+                    isinstance(candidate.get(field), str) and candidate[field] not in child_identities
+                    for field in ("agent_id", "pane_id")
+                )
+            ):
+                raise HerdrAdapterError(
+                    "scope_forbidden",
+                    "Herdr response is outside the receipt-owned child binding",
+                    scope=request.scope,
+                )
+            return
         known_panes: set[str] = set()
         if request.tool == "get_agent_result":
             for event in self.adapter.store.read_events(request.scope):
@@ -1362,6 +1474,9 @@ class HerdrFacade:
                 mcp, backend = "configured-unverified", "fake"
             elif mode == "native-experimental":
                 mcp, backend = "configured-unverified", "native-experimental"
+            elif mode == "herdr-core":
+                mcp = "operation-observed" if error_record is None else "failed"
+                backend = "herdr-core"
             else:
                 mcp, backend = "configured-unverified", "unavailable"
         notice = observe_notice(
@@ -1379,12 +1494,17 @@ class HerdrFacade:
             run_id=request.scope.run_id,
             occurrence_id=request.correlation_id,
         )
-        return {
+        result = {
             "text": notice.notice,
             "emitted": notice.emitted,
             "reason": notice.reason,
             "dedupe_quality": notice.dedupe_quality,
         }
+        if self.support_mode == "herdr-core":
+            result["owner_binding"] = request.binding_status
+            result["child_session_binding"] = "not_observed"
+            result["explanation"] = "The parent owns this child through its lifecycle receipt; the child's own Codex task binding is separate."
+        return result
 
     @staticmethod
     def _add_receipt_evidence(response: dict[str, Any], event: MemoryEvent) -> None:
@@ -1468,12 +1588,29 @@ class _UnboundFacade:
             "warnings": ["Herdr is registered for discovery but has no authorized six-field binding"],
         }
 
+    def call_with_context(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any] | None,
+        metadata: Any,
+    ) -> dict[str, Any]:
+        del metadata
+        return self.call(tool, arguments)
+
 
 class _FacadeProtocol(Protocol):
     def list_tools(self) -> dict[str, Any]:
         ...
 
     def call(self, tool: str, arguments: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        ...
+
+    def call_with_context(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any] | None,
+        metadata: Any,
+    ) -> dict[str, Any]:
         ...
 
 
@@ -1562,7 +1699,9 @@ class McpStdioServer:
             if not isinstance(params, Mapping) or not isinstance(params.get("name"), str):
                 return finish(self._error(request_id, -32602, "invalid_parameters", {"code": "invalid_parameters"}))
             try:
-                result = self.facade.call(params["name"], params.get("arguments", {}))
+                result = self.facade.call_with_context(
+                    params["name"], params.get("arguments", {}), params.get("_meta"),
+                )
             except HerdrAdapterError as error:
                 record = error.to_record()
                 notice_text = self._visible_notice_text(record.get("runtime_notice"))
@@ -1624,9 +1763,23 @@ def run_stdio(
     stdout: IO[str] | None = None,
     stderr: IO[str] | None = None,
     project_root: Path | str | None = None,
+    project_auto_transport: bool = True,
+    project_socket: str | None = None,
+    project_timeout: float = 5.0,
 ) -> int:
     if adapter is None:
-        return McpStdioServer(_UnboundFacade()).run(stdin=stdin, stdout=stdout, stderr=stderr)
+        if project_root is None:
+            return McpStdioServer(_UnboundFacade()).run(stdin=stdin, stdout=stdout, stderr=stderr)
+        from .herdr_project import ProjectHerdrFacade
+
+        return McpStdioServer(ProjectHerdrFacade(
+            project_root,
+            transport=transport,
+            auto_transport=project_auto_transport,
+            socket_path=project_socket,
+            timeout=project_timeout,
+            evidence_dir=evidence_dir,
+        )).run(stdin=stdin, stdout=stdout, stderr=stderr)
     return McpStdioServer(
         HerdrFacade(
             adapter,

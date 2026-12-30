@@ -25,10 +25,18 @@ def _load_json_object(path: str, label: str) -> dict[str, Any]:
 
 
 def _build_transport(args: argparse.Namespace) -> Any:
-    if args.transport == "disabled":
+    if args.transport is None or args.transport == "disabled":
         return None
     if args.transport == "fake":
         return FakeHerdrTransport(workspace_id=args.workspace_id, tab_id=args.tab_id)
+    if args.transport == "hc":
+        from .herdr_core_transport import HerdrCoreTransport
+
+        from .herdr_project import ProjectHerdrFacade
+
+        root = Path(args.project_root or Path.cwd())
+        endpoint = ProjectHerdrFacade(root, socket_path=args.socket)._socket()
+        return HerdrCoreTransport(socket_path=endpoint, project_root=root, timeout=args.timeout)
     if not args.socket:
         raise StoreError("--socket is required for the native transport")
     return NativeHerdrTransport(
@@ -41,14 +49,14 @@ def _build_transport(args: argparse.Namespace) -> Any:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project-root", help="project root for an unbound project-level registration")
+    parser.add_argument("--project-root", help="project root for per-session project-aware registration")
     parser.add_argument("--store", help="local MemoryStore directory")
     parser.add_argument("--scope", help="JSON file containing all six scope fields")
     parser.add_argument(
         "--transport",
-        choices=("disabled", "fake", "native"),
-        default="disabled",
-        help="optional Herdr transport; disabled is the safe default",
+        choices=("disabled", "fake", "native", "hc"),
+        default=None,
+        help="project mode uses hc only with saved Herdr consent; explicit scope mode defaults to disabled",
     )
     parser.add_argument("--socket", help="explicit absolute AF_UNIX socket for native Herdr")
     parser.add_argument("--herdr-executable", default="herdr")
@@ -78,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
             transport=transport,
             evidence_dir=args.evidence_dir,
             project_root=args.project_root,
+            project_auto_transport=args.transport is None,
+            project_socket=args.socket,
+            project_timeout=args.timeout,
         )
     except (StoreError, OSError, ValueError, TypeError, ImportError) as error:
         print(

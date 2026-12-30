@@ -28,6 +28,7 @@ def run() -> None:
         NoticeStatus("off-agent", origin="host", mcp="disabled", backend="disabled", binding="missing"),
         NoticeStatus("unbound-agent", origin="unknown", mcp="unbound", backend="not-configured", binding="missing"),
         NoticeStatus("failed-agent", origin="herdr", mcp="failed", backend="unavailable", binding="conflict"),
+        NoticeStatus("core-agent", origin="host", mcp="operation-observed", backend="herdr-core", binding="confirmed"),
     )
     for status in statuses:
         notice = format_notice(status)
@@ -37,6 +38,8 @@ def run() -> None:
         assert f"mcp={status.mcp}" in notice
         assert f"backend={status.backend}" in notice
         assert f"binding={status.binding}" in notice
+    assert "task.py start <task-dir> --bind-only" in format_notice(statuses[4])
+    assert "next=ready" in format_notice(statuses[-1])
 
     with TemporaryDirectory(prefix="agent-memory-runtime-notices-") as directory:
         root = Path(directory)

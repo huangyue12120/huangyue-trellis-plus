@@ -3,7 +3,7 @@
 ## 1. Scope / Trigger
 
 Apply this contract to `agent_memory/herdr_facade.py`, `herdr_mcp.py`,
-`herdr_transport.py`, their bundled runtime copies, and the focused Herdr
+`herdr_transport.py`, `herdr_core_transport.py`, `herdr_project.py`, their bundled runtime copies, and the focused Herdr
 fixtures. The adapter is optional and disabled by default. It owns neither
 Trellis task state nor channel, verification, acceptance, approval, or memory
 promotion state.
@@ -11,7 +11,9 @@ promotion state.
 The local `MemoryStore`, `CodexTrellisAdapter`, checkpoints, and recovery remain
 authoritative. Source and bundled Python files must remain byte-identical.
 L1/L2 evidence covers the local fake and subprocess path on Linux/POSIX.
-Native Herdr remains `native-experimental`; real Herdr L3 is not verified.
+Legacy native Herdr remains `native-experimental`. Current `hc` coverage must
+be reported separately: a real shell lifecycle proves terminal orchestration,
+not coding-agent task delivery or model completion.
 
 ## 2. Signatures
 
@@ -24,10 +26,14 @@ PYTHONPATH=.trellis/scripts python3 -m agent_memory.herdr_mcp \
   --transport disabled
 ```
 
-`--transport` accepts `disabled`, `fake`, or `native`. Native requires an
+`--transport` accepts `disabled`, `fake`, `native`, or `hc`. Native requires an
 explicit absolute `--socket`. `--herdr-executable`, `--schema-path`,
 `--evidence-dir`, and `--timeout` are opt-in configuration, not global discovery.
-There is no automatic MCP host registration.
+Explicit store/scope mode defaults to disabled transport. Project mode uses
+`--project-root /absolute/project/path`; with saved AgentMemory and Herdr consent,
+omitted transport selects current HC. Explicit `disabled` still disables it.
+Project-local registration is written only after opt-in; no global registration
+or backend auto-start is performed.
 
 ```text
 HerdrFacade(adapter, *, transport=None, evidence_dir=None,
@@ -55,6 +61,20 @@ forward unknown fields. Native `agent.start.args` is a string array,
 AgentStatus strings. Native I/O uses the explicit Unix socket, not CLI stdin;
 the executable is used for version/schema probes.
 
+Project mode exposes the eight tools plus read-only `diagnose({})`; it permits
+omitting `scope` and, for current HC spawn, `pane_id`. Explicit scope mode keeps
+its existing required fields. The project boundary resolves the exact calling
+thread and injects its six-field scope; supplied mismatched scope is rejected.
+
+Current HC maps `agent.start/list/get/read/prompt` to
+`terminal.run/list/get/read/send` over its generation-one JSONL socket.
+The reviewed host version is `0.1.23`, distinct from legacy `herdr 0.9.5`.
+Launch uses an argv array, explicit project cwd, `no_parent`, `no_notify`,
+and `wait: false`; it does not inherit parent-terminal authority or autostart
+a missing core. Codex launches add `--no-daemon`. Read supports text-only
+`visible`, `recent`, or `recent_unwrapped`; legacy detection and wait-until
+options must not silently change meaning.
+
 ## 3. Contracts
 
 - MCP is newline-delimited JSON-RPC `2.0` with the exact protocol version
@@ -73,6 +93,26 @@ the executable is used for version/schema probes.
   lifecycle binding fails closed.
 - Binding is `confirmed` or `unassigned`; unknown transport outcomes remain
   explicit observations, never a guessed Agent/task binding.
+- Project identity comes from trusted host `tools/call` request
+  `params._meta.threadId`, not tool arguments or inherited `CODEX_THREAD_ID`.
+  The host stamps that field; a raw local stdio client is itself trusted.
+  Each call rereads settings and the exact thread's task binding with
+  single/latest-session and environment fallbacks disabled. A running server
+  must notice a later task bind or task switch without restart. Missing metadata
+  remains unbound, even if inherited environment names a valid session.
+- `diagnose` may read configuration and probe socket hello, but must not create
+  the memory store, bind a task, start a core, or spawn a terminal. Report caller,
+  task, backend reachability and observed operations separately. Being inside
+  a Herdr UI or having `HC_*` variables does not authenticate an origin or
+  authorize a terminal. A reachable local backend can be used from outside
+  Herdr under the same scoped authority.
+- Current HC targets include the actual core ID and allocated terminal address,
+  `hc:<core-id>:<terminal-address>`. Successful durable lifecycle receipts in
+  the exact six-field owner scope authorize later child operations, including
+  after MCP restart. Core-local `t1` alone is not durable authority: another
+  core may reuse that address. Foreign targets are denied before get/read/send;
+  list results must filter foreign terminal bodies before raw evidence is saved.
+  Parent ownership does not automatically bind the child's own new Codex thread.
 - Results retain `ok`, `tool`, `scope`, `binding`, `observation`, `source`,
   `evidence`, `verification`, `acceptance`, and `warnings`. Source includes
   adapter identity/version, native method, schema digest, and raw reference.
@@ -103,11 +143,19 @@ the executable is used for version/schema probes.
 ## 3.1 Init Consent And Project Registration
 
 AgentMemory and Herdr are independent project options. Both default to disabled
-on a fresh `trellis init`. Interactive init asks the AgentMemory question first;
+on a fresh `trellis init`. Interactive init preserves the original banner,
+readline username, tool selection, statusLine and remaining native questionnaire
+in their original order and format. Only then does it ask extension questions,
+before feature-dependent writes. AgentMemory is the first extension question;
 it asks the separate Herdr MCP question only after AgentMemory was explicitly
 enabled. `-y` does not grant either optional feature. The supported flags are
 `--memory`, `--no-memory`, `--herdr-mcp`, and `--no-herdr-mcp`; Herdr cannot be
 enabled while AgentMemory is disabled.
+
+Capture whether Trellis was initialized at command entry: monorepo template
+downloads can create `.trellis` before extension consent and must not suppress
+fresh-project questions. Reinit resolves retained choices once, after its native
+menu and relevant identity/platform questions.
 
 The selection record is `.trellis/optional-features.json` with
 `schema_version: 1`, `agent_memory.enabled`, and `herdr_mcp.enabled`. It records
@@ -137,6 +185,10 @@ and unverified until the selected host observes the current session and agent.
 | Unknown JSON-RPC method | `-32601`, `method_not_found` |
 | Invalid tool arguments | Structured `invalid_parameters` / `unknown_tool` |
 | Missing scope/target binding | `missing_binding`; no external invocation |
+| Missing project host thread metadata | Actionable `missing_binding`; never infer from shell or HC environment |
+| Task bound after server startup | Next call uses exact new binding without restart |
+| Missing HC socket or unsupported hello | Unavailable/unsupported diagnostic; no CLI auto-start |
+| HC core changes or target belongs to another core | `scope_forbidden`; no target invocation |
 | Cross-scope or mismatched target | `scope_forbidden`; fail closed |
 | Same key with changed arguments | `idempotency_conflict`; invocation count unchanged |
 | Target missing | `target_not_found`, distinct from a transport failure |
@@ -175,6 +227,22 @@ Use the exact focused wrapper command:
 pnpm --dir packages/cli exec vitest run test/scripts/agent-memory-herdr.integration.test.ts
 ```
 
+Also run the focused project-binding and HC socket fixtures, including trusted
+per-call metadata, missing/stale bindings, dynamic rebind, all six scope axes,
+receipt-owned children after restart, foreign/core-reuse negative controls,
+pre-persistence list filtering, argv/cwd/no-parent launch, request/response bounds,
+unsupported hello and uncertain mutation handling. Exercise the built init CLI
+in a real PTY without `--user`; mocked non-TTY prompt tests alone do not detect
+questions placed before the banner or readline username.
+
+Live checks use a nondefault `HC_SESSION`, private scratch XDG roots and one
+explicit scratch socket. Verify its core ID differs from the user's default
+before any mutation; clean up only returned owned IDs and that scratch core.
+Record post-cleanup unavailability. A shell fixture must yield actual output
+after send (not echoed input); absent program status remains unknown. Verify
+the installed Codex launcher actually supplies `threadId` metadata rather than
+assuming a hand-launched process environment matches its MCP launch.
+
 Do not append `-- --run` to the package test script: that can accidentally run
 the full suite. Compile both runtimes, verify byte parity, and run CLI lint,
 typecheck, build, whitespace checks, and GitNexus all/compare review. Record
@@ -189,3 +257,6 @@ safety. L1/L2 fixtures never establish native L3 support.
 | Retry a timed-out spawn with a new key | Inspect pending/source receipts and reconcile the actual Agent first |
 | Discover any available Herdr socket | Require the explicit absolute socket and pinned version/schema checks |
 | A passing fake test means native Herdr is supported | Report L1/L2 separately; keep native experimental and L3 unverified |
+| MCP connects, so every tool works and the caller is inside Herdr | Check caller metadata, task binding, backend and real operations separately |
+| Shell tool sees `CODEX_THREAD_ID`, so the MCP server must see it | Resolve per-call host `_meta.threadId` and test the actual launcher |
+| Store an allocated `t1` as ownership forever | Bind the exact core and allocated address to a durable owner-scope receipt |

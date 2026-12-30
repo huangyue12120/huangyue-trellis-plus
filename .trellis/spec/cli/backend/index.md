@@ -17,7 +17,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Directory Structure](./directory-structure.md) | Module organization, file layout, design decisions | Done |
 | [Script Conventions](./script-conventions.md) | Python script standards for .trellis/scripts/ | Done |
 | [Project Memory and Governance](./agent-memory-project.md) | Reviewed project memory, sourced intent/corrections, disclosure and managed retention | Done |
-| [Optional Herdr MCP Adapter](./herdr-mcp.md) | Fixed MCP stdio contract, exact scope authorization, durable retry evidence, local fallback and experimental native transport | Done |
+| [Optional Herdr MCP Adapter](./herdr-mcp.md) | MCP stdio, per-call project binding, receipt-owned HC children, durable retry evidence, local fallback and legacy native transport | Done |
 | [Experimental Host Memory Adapters](./host-memory-adapters.md) | Independent Claude/Copilot protocols, Antigravity explicit-only candidate, binding, opt-in installation and local-vs-host evidence | Done |
 | [Error Handling](./error-handling.md) | Error types, handling strategies | Done |
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | Done |
@@ -53,7 +53,7 @@ Before writing backend code, read the relevant guidelines based on your task:
 - Modifying `init.ts` flow (new triggers, dispatch branches, bootstrap/joiner) → [platform-integration.md "Bootstrap & Joiner Task Auto-Generation"](./platform-integration.md) — two-point wiring + `.developer` signal
 - Script work → [script-conventions.md](./script-conventions.md)
 - Editing `agent_memory/project_memory.py`, `deliberation.py`, disclosure or their CLI/governance integration → [agent-memory-project.md](./agent-memory-project.md)
-- Editing `agent_memory/herdr_facade.py`, `herdr_mcp.py`, `herdr_transport.py`, or their bundled copies → [herdr-mcp.md](./herdr-mcp.md)
+- Editing `agent_memory/herdr_facade.py`, `herdr_mcp.py`, `herdr_transport.py`, `herdr_core_transport.py`, `herdr_project.py`, or their bundled copies → [herdr-mcp.md](./herdr-mcp.md)
 - Editing `agent_memory/claude*.py`, `copilot*.py`, `antigravity*.py`, their bundled copies, or host-memory fixtures → [host-memory-adapters.md](./host-memory-adapters.md)
 - Migration system → [migrations.md](./migrations.md)
 - Writing/deleting/moving/overwriting files in a user repo (any `writeFileSync`, `rmSync`, `renameSync`, `shutil.move`, or user/agent-supplied path segment) → [filesystem-safety.md](./filesystem-safety.md)

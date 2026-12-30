@@ -170,13 +170,14 @@ export function preserveCodexAgentModelKeys(
  */
 const HERDR_MCP_CONFIG_END = "# End Trellis Herdr MCP (managed)";
 
-function herdrMcpConfigBlock(): string {
+function herdrMcpConfigBlock(cwd: string): string {
+  const projectRoot = path.resolve(cwd);
   return [
     HERDR_MCP_CONFIG_MARKER,
     "[mcp_servers.trellis_herdr]",
     'command = "python3"',
-    'args = ["-m", "agent_memory.herdr_mcp", "--project-root", "."]',
-    'env = { PYTHONPATH = ".trellis/scripts" }',
+    `args = ["-m", "agent_memory.herdr_mcp", "--project-root", ${JSON.stringify(projectRoot)}]`,
+    `env = { PYTHONPATH = ${JSON.stringify(path.join(projectRoot, ".trellis/scripts"))} }`,
     HERDR_MCP_CONFIG_END,
   ].join("\n");
 }
@@ -251,7 +252,7 @@ export function preserveHerdrMcpConfig(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const canonical = herdrMcpConfigBlock();
+  const canonical = herdrMcpConfigBlock(cwd);
   // Validate both the generated and on-disk content. The generated content can
   // already contain the canonical block when enabling; it must not become a
   // second managed block during normalization.
@@ -361,7 +362,7 @@ export function collectCodexTemplates(
   if (herdrEnabled) {
     files.set(
       ".codex/config.toml",
-      `${config.content.trimEnd()}\n\n${herdrMcpConfigBlock()}\n`,
+      `${config.content.trimEnd()}\n\n${herdrMcpConfigBlock(cwd)}\n`,
     );
   }
 

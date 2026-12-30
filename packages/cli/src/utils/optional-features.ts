@@ -161,13 +161,13 @@ export async function resolveOptionalFeatures(
   cwd: string,
   options: OptionalFeatureOptions,
   prompt?: OptionalFeaturesPrompt,
+  isExistingProject = fs.existsSync(path.join(cwd, ".trellis")),
 ): Promise<OptionalFeaturesSelection> {
   const filePath = path.join(cwd, OPTIONAL_FEATURES_PATH);
   const existingDocument = readJson(filePath);
   const existing = existingDocument
     ? validateSelection(existingDocument, filePath)
     : readLegacySelection(cwd);
-  const isExistingProject = fs.existsSync(path.join(cwd, ".trellis"));
   const interactive = !options.yes && process.stdin.isTTY === true;
   const memoryOverride =
     options.noMemory === true

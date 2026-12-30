@@ -160,7 +160,7 @@ def _notice_status(
     explicit_backend = _explicit_notice_value(
         envelope,
         ("backend_state", "herdr_backend"),
-        {"disabled", "not-configured", "unavailable", "fake", "native-experimental"},
+        {"disabled", "not-configured", "unavailable", "fake", "native-experimental", "herdr-core"},
     )
     explicit_binding = _explicit_notice_value(
         envelope,

@@ -37,6 +37,15 @@ describe("Codex optional feature configuration", () => {
       expect(updated).not.toContain("old_template");
       expect(updated).toContain(userServer.trimEnd());
       expect(updated.includes("[mcp_servers.trellis_herdr]")).toBe(enabled);
+      if (enabled) {
+        expect(updated).toContain(
+          `"--project-root", ${JSON.stringify(path.resolve(root))}`,
+        );
+        expect(updated).toContain(
+          `PYTHONPATH = ${JSON.stringify(path.join(path.resolve(root), ".trellis/scripts"))}`,
+        );
+        expect(updated).not.toContain('"--project-root", "."');
+      }
 
       fs.writeFileSync(configPath, updated);
       preserveHerdrMcpConfig(root, files, enabled);
